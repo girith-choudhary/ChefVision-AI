@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { resolvePageByTab, searchPages, type PageEntry } from "../lib/page-registry";
-import FeedbackWidget from "./shared/FeedbackWidget";
+import FloatingActions from "./shared/FloatingActions";
 import OverviewPage from "./pages/overview/OverviewPage";
 import ChecklistsPage from "./pages/checklists/ChecklistsPage";
 import AgentsPage from "./pages/agents/AgentsPage";
@@ -74,8 +74,8 @@ const navItems: Array<{ id: NavId; label: string; icon: LucideIcon }> = [
   { id: "menu", label: "Menu Engineering", icon: UtensilsCrossed },
   { id: "accounting", label: "Accounting & Labor", icon: Landmark },
   { id: "builder", label: "Traces & Uptime", icon: Workflow },
-  { id: "data", label: "Data", icon: Database },
   { id: "users", label: "Users & Permissions", icon: Users },
+  { id: "data", label: "Data", icon: Database },
   { id: "feedback", label: "Feedback", icon: MessageSquare },
 ];
 
@@ -154,13 +154,13 @@ export default function AppWorkspace() {
   }
 
   return (
-    <div className="flex h-full min-h-0 bg-white/95">
+    <div className="flex h-full min-h-0 bg-white">
       <aside
-        className={`hidden shrink-0 flex-col justify-between border-r border-slate-100 bg-slate-50/50 transition-[width,padding] duration-200 md:flex ${
+        className={`hidden min-h-0 shrink-0 flex-col border-r border-slate-100 bg-slate-50/50 transition-[width,padding] duration-200 md:flex ${
           sidebarCollapsed ? "w-[84px]" : "w-64"
         }`}
       >
-        <div className={sidebarCollapsed ? "px-4 pt-6 pb-4" : "px-6 pt-6 pb-6"}>
+        <div className={`shrink-0 ${sidebarCollapsed ? "px-4 pt-6" : "px-6 pt-6"}`}>
           <div className={`mb-8 flex items-center px-1 ${sidebarCollapsed ? "justify-center" : "justify-between gap-2"}`}>
             <button
               type="button"
@@ -192,29 +192,34 @@ export default function AppWorkspace() {
               </button>
             )}
           </div>
-
-          <nav className="space-y-3" aria-label="Product navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeNav === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveNav(item.id)}
-                  aria-current={active ? "page" : undefined}
-                  className={`flex w-full items-center gap-2 rounded-lg text-xs font-medium transition-colors ${
-                    sidebarCollapsed ? "justify-center px-2 py-3" : "px-2.5 py-2.5 text-left"
-                  } ${active ? "bg-emerald-500 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-                  title={item.label}
-                >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? "text-white" : "text-slate-400"}`} />
-                  {!sidebarCollapsed && item.label}
-                </button>
-              );
-            })}
-          </nav>
         </div>
+
+        <nav
+          className={`app-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain ${
+            sidebarCollapsed ? "px-4 pb-4" : "px-6 pb-6"
+          }`}
+          aria-label="Product navigation"
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveNav(item.id)}
+                aria-current={active ? "page" : undefined}
+                className={`flex w-full items-center gap-2 rounded-lg text-xs font-medium transition-colors ${
+                  sidebarCollapsed ? "justify-center px-2 py-3" : "px-2.5 py-2.5 text-left"
+                } ${active ? "bg-emerald-500 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                title={item.label}
+              >
+                <Icon className={`h-4 w-4 shrink-0 ${active ? "text-white" : "text-slate-400"}`} />
+                {!sidebarCollapsed && item.label}
+              </button>
+            );
+          })}
+        </nav>
 
         <div className={`flex h-14 shrink-0 items-center border-t border-slate-100 ${sidebarCollapsed ? "justify-center px-4" : "gap-3 px-6"}`}>
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[10px] font-bold text-emerald-700">
@@ -338,7 +343,7 @@ export default function AppWorkspace() {
         </main>
       </div>
 
-      <FeedbackWidget
+      <FloatingActions
         page={currentViewEntry ? { id: currentViewEntry.id, name: currentViewEntry.name } : null}
       />
       {/* AI assistant — hidden for now (bring back by flipping this flag) */}

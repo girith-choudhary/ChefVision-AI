@@ -62,3 +62,55 @@ export function GhostButton({ children }: { children: ReactNode }) {
     </button>
   );
 }
+
+/* ── DataTable ────────────────────────────────────────────────────────────
+ * Common table kit: one place for font size and column separation.
+ * Columns: px-5 gutters · header pt-3 pb-2.5 · body rows py-3.
+ * ────────────────────────────────────────────────────────────────────────*/
+type Align = "left" | "center" | "right";
+
+const alignClass: Record<Align, string> = {
+  left: "",
+  center: "text-center",
+  right: "text-right",
+};
+
+export function DataTable({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <table className={`w-full text-left text-[11.5px] ${className}`}>{children}</table>;
+}
+
+export function THead({ children }: { children: ReactNode }) {
+  return (
+    <thead>
+      <tr className="border-b border-slate-100 text-slate-400">{children}</tr>
+    </thead>
+  );
+}
+
+export function TBody({ children }: { children: ReactNode }) {
+  return <tbody className="divide-y divide-slate-100 text-slate-700">{children}</tbody>;
+}
+
+export function Th({
+  children,
+  align = "left",
+  className = "",
+}: {
+  children?: ReactNode;
+  align?: Align;
+  className?: string;
+}) {
+  return <th className={`px-5 pt-3 pb-2.5 font-medium ${alignClass[align]} ${className}`}>{children}</th>;
+}
+
+export function Td({
+  children,
+  align = "left",
+  className = "",
+}: {
+  children?: ReactNode;
+  align?: Align;
+  className?: string;
+}) {
+  return <td className={`px-5 py-3 ${alignClass[align]} ${className}`}>{children}</td>;
+}

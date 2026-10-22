@@ -533,17 +533,6 @@ export const pageRegistry: PageEntry[] = [
     keywords: ["waterfall", "spans", "langsmith", "debug"],
   },
 
-  // ── Data ─────────────────────────────────────────────────────────────────
-  {
-    id: "data",
-    parent: "data",
-    parentLabel: "Data",
-    name: "Data workspace",
-    description: "Central data workspace — reserved for datasets, exports, and integrations.",
-    kind: "page",
-    keywords: ["datasets", "export", "integrations"],
-  },
-
   // ── Users & Permissions ──────────────────────────────────────────────────
   {
     id: "users",
@@ -563,6 +552,17 @@ export const pageRegistry: PageEntry[] = [
     description: "RBAC matrix: define roles and toggle 21 permissions across 7 categories.",
     kind: "view",
     keywords: ["rbac", "permissions", "access", "roles"],
+  },
+
+  // ── Data ─────────────────────────────────────────────────────────────────
+  {
+    id: "data",
+    parent: "data",
+    parentLabel: "Data",
+    name: "Data workspace",
+    description: "Central data workspace — reserved for datasets, exports, and integrations.",
+    kind: "page",
+    keywords: ["datasets", "export", "integrations"],
   },
 
   // ── Feedback ──────────────────────────────────────────────────────────────
