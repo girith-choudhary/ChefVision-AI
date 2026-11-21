@@ -1,123 +1,121 @@
-# ChefVision AI: Flavor LLM and ML Systems Research
+# ChefVision AI: ML & Systems Architecture
 
-I am a machine learning systems engineer working where model-training dynamics meet low-latency infrastructure. Most of my work focuses on what it actually takes to build, align, and serve models in the real world — from curating raw pre-training corpora and writing custom tokenizers to handling distributed post-training and optimizing production serving engines.
+This document outlines the machine learning pipeline, vector retrieval strategy, and evaluation benchmarks implemented in ChefVision AI.
 
-## Project thesis
+---
 
-ChefVision AI is an operational intelligence platform for restaurants. At its center is the **Flavor LLM**, a domain-specific model being trained to connect molecular flavor chemistry with real-world menu constraints and kitchen operations.
+## 1. Problem Definition: The Entity Resolution Challenge
 
-Instead of treating restaurant automation as a generic chat problem, ChefVision focuses on the full workflow:
+Restaurant supply chain documents (invoices, delivery slips, receipts) present two distinct machine learning problems:
 
-```text
-Raw culinary and chemical signals
-  -> Structured recipe understanding
-  -> Flavor and allergen reasoning
-  -> Bottleneck-aware substitutions
-  -> Operational recommendations
-```
+1. **Document Information Extraction:** Optical Character Recognition (OCR) must extract unstructured text into structured tuples: `(vendor, date, line_item, quantity, unit, price)`.
+2. **Ingredient Entity Resolution:** Different suppliers use noisy, abbreviated, or misspelled descriptions for identical culinary items:
+   * `"roma tomotoh 25#"` $\rightarrow$ `Tomato`
+   * `"CHICKEN BRST 15 LB"` $\rightarrow$ `Chicken Breast`
+   * `"EVOO 1GAL"` $\rightarrow$ `Olive Oil`
 
-The goal is to build a model that does not merely describe ingredients, but understands how chemical properties, menu constraints, preparation steps, and kitchen throughput interact.
+A purely keyword-based lookup fails due to typos, supplier abbreviations, and package sizing noise. A pure vector search can produce false positives on structurally similar ingredients (e.g., matching `"Garlic Powder"` to `"Onion Powder"`). ChefVision solves this using a **hybrid retrieval and scoring pipeline**.
 
-## Current focus
+---
 
-As part of my master’s at San José State University, I am pre-training a domain-specific **100M-parameter transformer from scratch** for the ChefVision Flavor LLM.
-
-This is a from-scratch model-development effort, covering:
-
-- Corpus design.
-- Tokenizer engineering.
-- Domain-adaptive pre-training.
-- Evaluation.
-- Serving optimization.
-
-## Custom BPE tokenizer
-
-A major part of this work has been engineering a custom BPE tokenizer for ChefVision’s domain language.
-
-The tokenizer is designed to handle:
-
-- Chemical nomenclature.
-- POS shorthand.
-- Ingredient and recipe terminology.
-- Vendor and kitchen-specific phrasing.
-
-The goal is to avoid ugly token fragmentation and produce more meaningful, semantically stable tokens for model training.
-
-This is especially important because ChefVision needs to reason over both molecular chemistry and restaurant language in the same model.
-
-## Training data
-
-I assembled a domain-specific training mixture that pairs:
-
-- Molecular flavor chemistry.
-- Real-world menu taxonomies.
-- Operational restaurant logs.
-
-This teaches the Flavor LLM to map volatile aromatic compounds directly to recipe constraints.
-
-The model is intended to support:
-
-- Automated allergen compliance.
-- Bottleneck-aware dish substitutions.
-- Ingredient-level reasoning.
-- Recipe-aware operational planning.
-
-## Serving and inference
-
-Beyond pre-training, I spend a lot of time on the execution and systems layer.
-
-I benchmark and optimize inference runtimes using **vLLM** and **SGLang**.
-
-My focus is on maximizing GPU utilization while keeping latency predictable.
-
-Specific areas include:
-
-- KV-cache management.
-- Continuous batching.
-- Chunked prefill.
-- TTFT reduction.
-- Tail-latency control.
-- Throughput under concurrent traffic.
-
-## Agent infrastructure
-
-ChefVision’s execution layer is designed around reliable, sandboxed workflows.
-
-The goal is to support long-horizon operational tasks such as:
-
-- Recipe substitution.
-- Allergen checking.
-- Menu reasoning.
-- Inventory-aware recommendations.
-- Bottleneck-aware planning.
-
-The system is intended for one-click deployment to AWS and GCP so that the Flavor LLM and its operational workflows can run reproducibly in cloud environments.
-
-## Multimodal and world-model work
-
-ChefVision also involves hands-on work with:
-
-- Vision-language models.
-- Speech pipelines across STT and TTS.
-- World models focused on state representations and spatial reasoning.
-
-These support ChefVision’s broader operational context, where the model must understand not just text, but recipes, ingredients, kitchen state, and physical workflows.
-
-## Core tooling
-
-PyTorch, Hugging Face, SFT, DPO, LoRA, vLLM, SGLang, Triton, Go, Python, C++, Docker, GCP, and AWS.
-
-## Research direction
-
-The long-term direction is to make the Flavor LLM a reliable domain expert that can reason across:
+## 2. ML & Data Pipeline Architecture
 
 ```text
-Chemistry
-  -> Flavor
-  -> Recipe
-  -> Allergens
-  -> Kitchen constraints
-  -> Substitution strategy
+[ Raw Invoice Image ]
+        │
+        ▼ (OpenCV Preprocessing: Otsu + Gaussian Blur)
+[ Tesseract OCR Engine ]
+        │
+        ▼ (Spatial Geometric Line Reconstruction)
+[ Line Items: Raw Text + Quantities ]
+        │
+        ▼ (Text Preprocessing & Regex Cleaning)
+┌────────────────────────────────────────────────────────┐
+│ Hybrid Resolution Pipeline                             │
+│                                                        │
+│  1. Exact Alias Lookup (O(1) table query)              │
+│     └── Hit: Auto-commit with confidence = 1.0         │
+│                                                        │
+│  2. Dense Vector Retrieval                             │
+│     └── Model: all-MiniLM-L6-v2 (ONNX Runtime)         │
+│     └── Database: PostgreSQL + pgvector (Cosine <=> )  │
+│     └── Output: Top-K candidate canonical items        │
+│                                                        │
+│  3. Multi-Feature Hybrid Scoring                       │
+│     └── Semantic Cosine Similarity (w = 0.50)          │
+│     └── Jaro-Winkler Character Distance (w = 0.30)     │
+│     └── Jaccard Token Overlap (w = 0.20)               │
+└──────────────────────────┬─────────────────────────────┘
+                           │
+                           ▼
+┌────────────────────────────────────────────────────────┐
+│ Confidence Decision Router                             │
+│                                                        │
+│  Score >= 0.88 ──► Auto-commit to Inventory Ledger     │
+│  0.55 - 0.88   ──► Queue for Human-in-the-Loop Review  │
+│  Score < 0.55  ──► Create Placeholder Ingredient Entry │
+└────────────────────────────────────────────────────────┘
 ```
 
-The system is not intended to be a generic chatbot. It is being built as a domain-grounded model that can operate inside the practical constraints of real restaurant operations.
+---
+
+## 3. Implementation Details
+
+### A. Computer Vision & OCR (`Ocr-Model-1/`)
+* **Preprocessing:** Grayscale conversion, 1.5x cubic interpolation, Gaussian blur (`3x3`), and Otsu thresholding for binarization.
+* **Extraction:** Tesseract OCR (`--oem 3 --psm 6`).
+* **Line Reconstruction:** Words are clustered geometrically by `(page_num, block_num, par_num, line_num)` and sorted horizontally (`left`) and vertically (`top`) to reliably parse multi-column tables.
+
+### B. Dense Embeddings & Vector Search (`server/apps/normalizer/`)
+* **Embedding Model:** `onnx-community/all-MiniLM-L6-v2-ONNX` executed via `@huggingface/transformers` in Node.js (384-dimensional dense vectors, FP32, mean-pooled, and L2-normalized).
+* **Vector Index:** PostgreSQL `pgvector` extension with an **IVFFlat** cosine distance index (`vector_cosine_ops`, `lists = 10`).
+* **Fallback Mode:** Includes a deterministic bag-of-characters n-gram hashed embedding provider for lightweight in-memory testing.
+
+### C. Hybrid Scoring Function
+Each candidate retrieved from vector search is scored using a weighted combination of semantic and lexical features:
+
+```text
+Score = (0.50 × Semantic_Cosine) + (0.30 × Jaro_Winkler) + (0.20 × Token_Overlap)
+```
+
+* **Semantic Cosine:** Measures conceptual similarity between dense sentence embeddings.
+* **Jaro-Winkler:** Penalizes spelling mistakes while rewarding matching prefixes (common in food abbreviations).
+* **Token Overlap:** Evaluates shared bag-of-words tokens after unit stripping.
+---
+
+## 4. Systems Architecture
+
+* **Decoupled Asynchronous Workers:** Uploads return immediately (`202 Accepted`). A background worker picks up jobs from a **Redis** queue to avoid blocking API threads during ONNX embedding inference.
+* **Reactive UI Updates:** The web frontend subscribes to real-time status updates via **Server-Sent Events (SSE)**.
+* **Multi-Tenant Scoping:** All invoices, inventory records, and recipes are strictly scoped by `restaurant_id` with role-based access control (`owner` vs `admin`).
+
+---
+
+## 5. Empirical Evaluation & Benchmark Results
+
+The pipeline was benchmarked using an automated end-to-end evaluation harness (`server/scripts/run-fake-ocr-e2e.ts`) across **1,000 synthetic invoices** containing **10,511 line items** injected with realistic OCR noise (merged tokens, character confusion, split numbers, and column headers).
+
+### Benchmark Metrics
+
+| Metric | Result |
+| :--- | :--- |
+| **Total Invoices Evaluated** | 1,000 |
+| **Completed with Zero Errors** | 1,000 (100%) |
+| **Total Expected Line Items** | 10,511 |
+| **Total Extracted Line Items** | 10,357 |
+| **Exact Raw-Name Extraction Rate** | 82.92% |
+| **Canonical Ingredient Match Accuracy** | **86.52%** |
+
+### Decision Routing Breakdown
+
+* **Auto-Committed:** 9,338 items (88.8%) — automatically updated stock.
+* **Flagged for Review:** 978 items (9.3%) — safely routed to the manager.
+* **New Ingredient Placeholders:** 41 items (0.4%) — flagged for cataloging.
+
+---
+
+## 6. Limitations & Future Research
+
+1. **OCR Robustness:** Tesseract relies on clean contrast. Wrinkled, low-light, or skewed mobile camera photos will be evaluated against vision-language document models (such as LayoutLMv3 or Donut).
+2. **Unit Conversion Edge Cases:** Units like `"bunch"`, `"case"`, or `"box"` vary across suppliers; learning supplier-specific weight mappings is a planned improvement.
+3. **Time-Series Demand Forecasting:** Expanding the shortage engine from deterministic menu calculation to predictive models (LightGBM / Prophet) incorporating seasonal trends and foot traffic.
