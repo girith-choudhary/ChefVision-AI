@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:forecast": "node scripts/planning-forecast-check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

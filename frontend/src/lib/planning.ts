@@ -19,6 +19,15 @@ export interface Requirement {
   qty: number;
   unit: string;
   drivers: RequirementDriver[];
+  /** Quantity added by the optional historical-event forecast. */
+  forecastQty?: number;
+}
+
+export interface HistoricalForecast {
+  requirements: Requirement[];
+  historicalEventCount: number;
+  historyDays: number;
+  horizonDays: number;
 }
 
 export type CheckStatus = "ok" | "short" | "missing" | "unit_mismatch";
@@ -83,6 +92,57 @@ export function computeRequirements(events: PlannedEvent[], recipes: Recipe[]): 
   return [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/**
+ * Simple, explainable forecast: average the ingredient demand from past events
+ * over a fixed history window, then scale that daily average to the selected
+ * planning horizon. This is statistical baseline forecasting, not a trained ML model.
+ */
+export function computeHistoricalEventForecast(
+  events: PlannedEvent[],
+  recipes: Recipe[],
+  asOfDate: string,
+  historyDays = 28,
+  horizonDays = 7,
+): HistoricalForecast {
+  const safeHistoryDays = Math.max(1, Math.round(historyDays));
+  const safeHorizonDays = Math.max(1, Math.round(horizonDays));
+  const asOfDay = parseIsoDay(asOfDate);
+  const historyStart = asOfDay - safeHistoryDays * DAY_MS;
+  const historicalEvents = events.filter((event) => {
+    const eventDay = parseIsoDay(event.date);
+    return eventDay >= historyStart && eventDay < asOfDay;
+  });
+  const scale = safeHorizonDays / safeHistoryDays;
+  const requirements = computeRequirements(historicalEvents, recipes).map((requirement) => ({
+    ...requirement,
+    qty: requirement.qty * scale,
+    drivers: [],
+    forecastQty: requirement.qty * scale,
+  }));
+
+  return {
+    requirements,
+    historicalEventCount: historicalEvents.length,
+    historyDays: safeHistoryDays,
+    horizonDays: safeHorizonDays,
+  };
+}
+
+/** Adds the historical baseline to known scheduled-event requirements. */
+export function addForecastBaseline(planned: Requirement[], forecast: Requirement[]): Requirement[] {
+  const combined = new Map(planned.map((requirement) => [requirement.key, { ...requirement }]));
+  for (const forecastRequirement of forecast) {
+    const existing = combined.get(forecastRequirement.key);
+    if (existing) {
+      existing.qty += forecastRequirement.qty;
+      existing.forecastQty = (existing.forecastQty ?? 0) + forecastRequirement.qty;
+    } else {
+      combined.set(forecastRequirement.key, { ...forecastRequirement, drivers: [] });
+    }
+  }
+  return [...combined.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function checkInventory(requirements: Requirement[], inventory: InventoryRecord[]): InventoryCheckRow[] {
   const inventoryByKey = new Map<string, InventoryRecord[]>();
   for (const record of inventory) {
@@ -139,16 +199,32 @@ export function buildReorderLines(rows: InventoryCheckRow[], bufferPct: number):
           : row.status === "unit_mismatch"
             ? `inventory tracked in ${row.inventoryUnit}, cannot convert`
             : `${fmtQty(row.onHand)} ${row.unit} on hand`;
+      const forecastNote = row.forecastQty
+        ? `${fmtQty(row.forecastQty)} ${row.unit} historical forecast baseline`
+        : null;
+      const demandReason = drivers
+        ? `for ${drivers}${forecastNote ? ` plus ${forecastNote}` : ""}`
+        : forecastNote
+          ? `from ${forecastNote}`
+          : "for the selected plan";
       return {
         key: row.key,
         name: row.name,
         qty,
         unit: row.unit,
-        reason: `Need ${fmtQty(row.qty)} ${row.unit} for ${drivers}; ${stock}${
+        reason: `Need ${fmtQty(row.qty)} ${row.unit} ${demandReason}; ${stock}${
           bufferPct > 0 ? `; +${bufferPct}% safety buffer` : ""
         }.`,
       };
     });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function parseIsoDay(value: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return Number.NaN;
+  return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
 }
 
 function summarizeDrivers(row: Requirement): string {
@@ -163,8 +239,9 @@ function summarizeDrivers(row: Requirement): string {
 }
 
 function roundUp(qty: number): number {
-  if (qty >= 10) return Math.ceil(qty);
-  return Math.ceil(qty * 10) / 10;
+  const stableQty = Math.max(0, qty - 1e-9);
+  if (stableQty >= 10) return Math.ceil(stableQty);
+  return Math.ceil(stableQty * 10) / 10;
 }
 
 /**

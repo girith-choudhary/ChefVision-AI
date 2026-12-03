@@ -5,7 +5,14 @@ import { Badge, Button, Card, EmptyState, PageHeader, StatCard, type BadgeTone }
 import { downloadCsv } from "@/lib/api";
 import { useApp } from "@/lib/app-context";
 import { cn, formatDate, todayIso } from "@/lib/cn";
-import { buildReorderLines, checkInventory, computeRequirements, type CheckStatus } from "@/lib/planning";
+import {
+  addForecastBaseline,
+  buildReorderLines,
+  checkInventory,
+  computeHistoricalEventForecast,
+  computeRequirements,
+  type CheckStatus,
+} from "@/lib/planning";
 import { navigate } from "@/lib/router";
 import { fmtQty } from "@/lib/units";
 
@@ -24,6 +31,7 @@ export function Reorder() {
   const [scope, setScope] = useState<Scope>("upcoming");
   const [customIds, setCustomIds] = useState<string[]>([]);
   const [bufferPct, setBufferPct] = useState(10);
+  const [forecastEnabled, setForecastEnabled] = useState(false);
   const [deselected, setDeselected] = useState<Set<string>>(new Set());
   const [showOk, setShowOk] = useState(false);
 
@@ -42,14 +50,26 @@ export function Reorder() {
     return upcoming.filter((event) => event.date <= limit);
   }, [scope, upcoming, customIds]);
 
-  const rows = useMemo(
-    () => checkInventory(computeRequirements(selectedEvents, recipes), inventory),
-    [selectedEvents, recipes, inventory],
+  const horizonDays = useMemo(() => {
+    if (scope === "7" || scope === "30") return Number(scope);
+    const latest = selectedEvents.reduce((value, event) => (event.date > value ? event.date : value), today);
+    const difference = Math.ceil((Date.parse(`${latest}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
+    return Math.max(1, difference + 1);
+  }, [scope, selectedEvents, today]);
+  const forecast = useMemo(
+    () => computeHistoricalEventForecast(events, recipes, today, 28, horizonDays),
+    [events, recipes, today, horizonDays],
   );
+  const requirements = useMemo(() => {
+    const planned = computeRequirements(selectedEvents, recipes);
+    return forecastEnabled ? addForecastBaseline(planned, forecast.requirements) : planned;
+  }, [selectedEvents, recipes, forecastEnabled, forecast.requirements]);
+  const rows = useMemo(() => checkInventory(requirements, inventory), [requirements, inventory]);
   const reorderLines = useMemo(() => buildReorderLines(rows, bufferPct), [rows, bufferPct]);
   const chosen = reorderLines.filter((line) => !deselected.has(line.key));
   const shortCount = rows.filter((row) => row.status !== "ok").length;
   const visibleRows = showOk ? rows : rows.filter((row) => row.status !== "ok");
+  const hasDemandPlan = selectedEvents.length > 0 || (forecastEnabled && forecast.requirements.length > 0);
 
   const toggle = (key: string) => {
     const next = new Set(deselected);
@@ -62,7 +82,7 @@ export function Reorder() {
     <>
       <PageHeader
         title="Inventory Check & Reorder"
-        subtitle="Requirements from planned events compared with current inventory."
+        subtitle="Scheduled demand and the optional historical baseline compared with current inventory."
       />
 
       <Card className="mb-6">
@@ -93,7 +113,7 @@ export function Reorder() {
             </div>
           </div>
           <div>
-            <label className="label" htmlFor="buffer">Safety buffer</label>
+            <label className="label" htmlFor="buffer">Manager adjustment</label>
             <div className="flex items-center gap-2">
               <input
                 id="buffer"
@@ -102,10 +122,28 @@ export function Reorder() {
                 max={100}
                 className="input w-20"
                 value={bufferPct}
-                onChange={(e) => setBufferPct(Math.max(0, Number(e.target.value)))}
+                onChange={(e) => setBufferPct(Math.min(100, Math.max(0, Number(e.target.value))))}
               />
               <span className="text-sm text-slate-500">%</span>
             </div>
+            <p className="mt-1 max-w-52 text-xs text-slate-500">Applied to shortages after inventory is checked.</p>
+          </div>
+          <div className="min-w-64">
+            <label className="label" htmlFor="forecast-baseline">Simple forecast</label>
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+              <input
+                id="forecast-baseline"
+                type="checkbox"
+                checked={forecastEnabled}
+                onChange={(event) => setForecastEnabled(event.target.checked)}
+              />
+              Add recent event-demand average
+            </label>
+            <p className="mt-1 max-w-72 text-xs text-slate-500">
+              {forecast.historicalEventCount > 0
+                ? `Uses ${forecast.historicalEventCount} past event${forecast.historicalEventCount === 1 ? "" : "s"} from 28 days for this ${forecast.horizonDays}-day plan.`
+                : "No past events in the last 28 days; enabling this will not change quantities."}
+            </p>
           </div>
         </div>
         {scope === "custom" && (
@@ -131,12 +169,12 @@ export function Reorder() {
         )}
       </Card>
 
-      {selectedEvents.length === 0 ? (
+      {!hasDemandPlan ? (
         <Card>
           <EmptyState
             icon={ClipboardList}
-            title="No events in this horizon"
-            description="Plan an event with recipes to compute ingredient requirements."
+            title="No demand in this horizon"
+            description="Plan an event with recipes, or enable the simple forecast when historical events are available."
             action={<Button onClick={() => navigate("/events")}>Go to events</Button>}
           />
         </Card>
@@ -211,7 +249,9 @@ export function Reorder() {
                   Export {chosen.length} item{chosen.length === 1 ? "" : "s"}
                 </Button>
               </div>
-              <p className="mb-4 text-sm text-slate-500">Select the items to include. Each quantity explains which events drive it.</p>
+              <p className="mb-4 text-sm text-slate-500">
+                Select the items to include. Each quantity explains its scheduled demand, forecast baseline, and manager adjustment.
+              </p>
               <ul className="space-y-2">
                 {reorderLines.map((line) => {
                   const on = !deselected.has(line.key);
