@@ -1,33 +1,6 @@
 #!/usr/bin/env python3
 """
 ChefVision AI - Classification Metrics (Precision / Recall / F1)
-================================================================
-Question: can ChefVision report precision, recall, F1 and a confusion
-matrix, like the G47 poster (music recommendation model)?
-
-Answer, in two parts:
-
-1) FOR THE FULL SYSTEM - not from the saved reports. The official run
-   reports keep only summary counts (totals and rates). A classification
-   report needs the predicted ingredient for EVERY line item, and that
-   per-item log was not saved. To produce it, the team must re-run the
-   benchmark with per-item prediction logging turned on.
-
-2) FOR THE TEXT-SIGNAL MATCHER - yes, here. This script runs the offline
-   retrieval experiment (Jaro-Winkler + token overlap, the two text
-   signals of the hybrid score) on all 10,511 ground-truth items. It
-   produces a prediction for every item, so precision / recall / F1 per
-   ingredient, a confusion matrix, and a 5-fold split stability check
-   can all be computed honestly - for THIS matcher. The full system adds
-   MiniLM semantic similarity and OCR extraction, so its numbers differ
-   (86.5% end-to-end canonical match).
-
-Also note on K-fold cross-validation: cross-validation is for models
-that LEARN from data. ChefVision's scorer uses fixed weights, so there
-is nothing to train. Section 3 therefore does a 5-fold SPLIT evaluation
-(metrics computed separately on 5 invoice groups) to show stability -
-the honest equivalent for a fixed-rule system.
-
 Run:  python3 chefvision_classification_analysis.py
 Out:  classification_results.md + fig5_confusion_matrix.png
 """

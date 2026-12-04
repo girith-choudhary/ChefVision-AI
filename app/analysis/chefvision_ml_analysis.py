@@ -1,20 +1,6 @@
 #!/usr/bin/env python3
 """
 ChefVision AI - Machine-Learning Style Analysis of the Benchmark Dataset
-=========================================================================
-Project : ChefVision AI (CMPE 295B, San Jose State University)
-Team    : Shivansh Chhabra, Girith Choudhary, Richard Pham
-Advisor : Dr. Wencen Wu
-
-Purpose
--------
-Professor Wu asked for a more rigorous experimental evaluation: meaningful
-metrics, error analysis, and an explanation of the difference between the
-in-memory test and the live-system test. The system already produces summary
-numbers (86.5% canonical match), but a summary alone does not explain *why*
-the system behaves as it does. This script performs that deeper analysis on
-the ground-truth benchmark data (1,000 synthetic invoices, 10,511 line
-items) and on the two official run reports.
 
 Sections
 --------
@@ -30,14 +16,6 @@ Sections
 6. In-memory vs live discrepancy  - metric-by-metric comparison; the pattern
                                     proves a measurement error, not a system
                                     error
-
-Honesty note
-------------
-Sections 3-4 study the two *text* signals only. The production system adds a
-third signal (MiniLM semantic similarity), which is why the full system
-(86.5%) scores higher than text signals alone. Every number below is
-computed from the data files in DATA_DIR; nothing is estimated by hand.
-
 Run:  python3 chefvision_ml_analysis.py
 Out:  analysis_results.md  +  fig1..fig4 PNG charts (poster-ready)
 """
