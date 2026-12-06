@@ -1,0 +1,59 @@
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_session
+from app.services.accounting.document_ingestion import ingest_accounting_document
+from app.services.assistant.ai_tool import ai_tool
+from app.services.assistant import tools
+from app.services.assistant.tool_registry import register_router
+
+router = APIRouter(tags=["assistant"])
+
+
+class ChatIn(BaseModel):
+    message: str
+
+
+@router.post("/chat")
+@ai_tool(description="Send a restaurant question to the assistant", name="chat")
+async def chat(payload: ChatIn, session: AsyncSession = Depends(get_session)):
+    return await tools.chat(payload.message, session)
+
+
+@router.post("/chat/stream")
+@ai_tool(description="Stream an assistant response for a restaurant question", name="chat_stream")
+async def chat_stream(
+    payload: ChatIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    """SSE stream: `data: {"delta": ...}` chunks, then `data: {"done": true, ...}`."""
+    return StreamingResponse(
+        tools.stream_chat(payload.message, session, app=request.app),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.post("/upload")
+@ai_tool(description="Upload a restaurant image, file, or document for classification and Reducto extraction", name="upload_document")
+async def upload_document(
+    restaurant_id: int = Form(...),
+    file: UploadFile = File(...),
+    session: AsyncSession = Depends(get_session),
+):
+    return await ingest_accounting_document(
+        session,
+        restaurant_id=restaurant_id,
+        upload=file,
+        source="assistant",
+    )
+
+
+register_router(router)

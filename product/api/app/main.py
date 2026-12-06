@@ -1,0 +1,67 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.core.config import settings
+from app.core.db import Base, SessionLocal, engine
+from app.services import assistant, data
+from app.services.assistant.router import router as assistant_router
+from app.services.data.router import router as data_router
+from app.services.inventory import models as inventory_models  # noqa: F401 — registers tables
+from app.services.inventory.router import router as inventory_router
+from app.services.inventory.service import seed_if_empty
+from app.services.llm.decision.router import router as llm_decision_router
+from app.services.llm.kernel.router import router as llm_kernel_router
+from app.services.system.router import router as system_router
+from app.services.system.router import health_router
+from app.services.traces import models as traces_models  # noqa: F401 — registers tables
+from app.services.traces.router import router as traces_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Dev convenience: create tables and seed the first run. Alembic later.
+    # The app boots even without a reachable database (endpoints that need
+    # one will fail per-request until DATABASE_URL points somewhere live).
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        async with SessionLocal() as session:
+            seeded = await seed_if_empty(session)
+            if seeded:
+                print(f"Seeded {seeded} inventory items")
+    except Exception as exc:  # app still boots without a database
+        print(f"Database not reachable — running without persistence: {exc}")
+    yield
+    await engine.dispose()
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(inventory_router, prefix="/inventory")
+app.include_router(data_router, prefix="/data")
+app.include_router(assistant_router, prefix="/assistant")
+app.include_router(llm_decision_router, prefix="/llm/decision")
+app.include_router(llm_kernel_router, prefix="/llm/kernel")
+from app.services.accounting.router import router as accounting_router
+app.include_router(accounting_router, prefix="/accounting")
+from app.services.menu.router import router as menu_router
+app.include_router(menu_router, prefix="/menu")
+from app.services.forecasting.router import router as forecasting_router
+app.include_router(forecasting_router, prefix="/forecasting")
+from app.services.timesheet.router import router as timesheet_router
+from app.services.timesheet import models as timesheet_models  # noqa: F401 — registers tables
+app.include_router(timesheet_router, prefix="/timesheet")
+app.include_router(system_router, prefix="/system")
+app.include_router(traces_router)
+
+
+app.include_router(health_router)

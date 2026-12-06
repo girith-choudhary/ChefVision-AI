@@ -1,0 +1,55 @@
+# ChefVision product API - FastAPI microservices (structure only).
+# Each service builds from the same image recipe: infra/docker/service.Dockerfile.
+
+service: &default
+  env_file: .env
+  restart: unless-stopped
+
+services:
+  gateway:
+    <<: *default
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE_NAME: gateway }
+    ports: ["8000:8000"]
+
+  auth:
+    <<: *default
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE_NAME: auth }
+    ports: ["8101:8000"]
+
+  invoices:
+    <<: *default
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE_NAME: invoices }
+    ports: ["8102:8000"]
+
+  vision:
+    <<: *default
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE_NAME: vision }
+    ports: ["8103:8000"]
+
+  normalizer:
+    <<: *default
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE_NAME: normalizer }
+    ports: ["8104:8000"]
+
+  inventory:
+    <<: *default
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { SERVICE_NAME: inventory }
+    ports: ["8105:8000"]

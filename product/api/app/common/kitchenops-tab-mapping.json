@@ -1,0 +1,321 @@
+{
+  "schemaVersion": 1,
+  "planOnly": true,
+  "sourceFile": "Kitchen Ops AI.txt",
+  "tabSource": "web/lib/page-registry.ts",
+  "summary": {
+    "functionCount": 137,
+    "mappingRule": "Each function maps to one or more existing app tab IDs.",
+    "implementationStatus": "No implementation; mapping and placement plan only."
+  },
+  "sections": [
+    {
+      "section": "Accounting",
+      "tabIds": [
+        {
+          "tabId": "accounting.invoices",
+          "functions": [
+            "Upload invoices using photos, PDFs, email or supported integrations",
+            "Automated invoice data extraction",
+            "Supplier and vendor management",
+            "Match supplier product names and SKUs to internal ingredients",
+            "Record quantities, units, prices, taxes and charges",
+            "Categorize purchases into accounting categories",
+            "Track invoice history by supplier",
+            "Compare prices across suppliers",
+            "Identify unexpected price increases",
+            "Maintain product-level purchase price history",
+            "Transfer invoice data into supported accounting systems",
+            "Product prices updated from invoice data",
+            "Automatically updated ingredient costs",
+            "Track purchasing against supplier invoices",
+            "Accounting software integration",
+            "Invoice-to-accounting data transfer"
+          ]
+        },
+        {
+          "tabId": "accounting.purchases",
+          "functions": [
+            "Supplier and vendor management",
+            "Match supplier product names and SKUs to internal ingredients",
+            "Categorize purchases into accounting categories",
+            "Compare prices across suppliers",
+            "Identify unexpected price increases",
+            "Maintain product-level purchase price history",
+            "Centralized vendor order guides",
+            "Order guides organized by category or storage location",
+            "Par levels and desired stock levels",
+            "On-hand stock tracking",
+            "Suggested ordering based on stock requirements",
+            "Orders placed through supported vendor integrations",
+            "Track purchasing against supplier invoices",
+            "Shared ordering processes across outlets",
+            "Vendor and product purchase history",
+            "Inventory and purchasing analysis",
+            "Accounting software integration",
+            "Bill payment workflows",
+            "Scheduled and partial bill payments"
+          ]
+        },
+        {
+          "tabId": "accounting.labor",
+          "functions": [
+            "Labor cost summaries",
+            "Prime cost tracking (food plus labor)",
+            "Labor data import from supported systems"
+          ]
+        }
+      ]
+    },
+    {
+      "section": "Data",
+      "tabIds": [
+        {
+          "tabId": "data.db",
+          "functions": []
+        },
+        {
+          "tabId": "data.traces",
+          "functions": []
+        },
+        {
+          "tabId": "data.uptime",
+          "functions": []
+        },
+        {
+          "tabId": "data.engine",
+          "functions": [
+            "POS sales data connections to improve inventory accuracy",
+            "Read-only POS data connections",
+            "Transfer invoice data into supported accounting systems",
+            "Orders placed through supported vendor integrations",
+            "POS sales data import",
+            "Product mix (PMIX) data import",
+            "Labor data import from supported systems",
+            "Accounting software integration",
+            "Daily sales entries and reporting",
+            "Invoice-to-accounting data transfer",
+            "Chat-based access through supported AI and messaging integrations"
+          ]
+        }
+      ]
+    },
+    {
+      "section": "Forecasting",
+      "tabIds": [
+        {
+          "tabId": "forecasting.reports",
+          "functions": [
+            "Identification of recurring non-compliance",
+            "Stock variance identification",
+            "Theoretical usage compared with actual usage",
+            "Waste and stock leakage detection",
+            "One operational health score per location",
+            "Outlet rankings and performance comparisons",
+            "Regional and company-wide reporting",
+            "Recurring problems identified across locations",
+            "Confirmation that corrective actions are closed",
+            "Weekly management and leadership reports",
+            "AI questions about operational performance",
+            "Read-only POS data connections",
+            "Identify unexpected price increases",
+            "Opening and closing inventory values",
+            "Inventory value changes over a selected period",
+            "Track stock purchased, used and remaining",
+            "Identify discrepancies and potential waste",
+            "Daily controllable profit-and-loss reporting",
+            "Daily sales reporting",
+            "Actual food cost",
+            "Theoretical food cost",
+            "Actual versus theoretical ingredient usage",
+            "Food usage reports",
+            "Inventory and purchasing analysis",
+            "Price movement reports",
+            "Ingredient price alerts",
+            "Category budgets",
+            "Budget versus actual spending",
+            "Food cost as a percentage of sales",
+            "Labor cost summaries",
+            "Prime cost tracking (food plus labor)",
+            "Week-over-week and year-over-year sales comparisons",
+            "Sales mix analysis",
+            "Dish-level contribution and profitability analysis",
+            "Identify best-selling and high-margin dishes",
+            "Identify popular dishes with low margins",
+            "Identify low-selling dishes",
+            "Assess the impact of ingredient price changes on menu margins",
+            "Support menu pricing decisions",
+            "POS sales data import",
+            "Product mix (PMIX) data import",
+            "Daily sales entries and reporting",
+            "Consolidated reporting across multiple restaurants",
+            "AI assistant for questions about costs and financial performance"
+          ]
+        }
+      ]
+    },
+    {
+      "section": "Inventory",
+      "tabIds": [
+        {
+          "tabId": "inventory.stock",
+          "functions": [
+            "Inventory management",
+            "Stock counts",
+            "Stock variance identification",
+            "Theoretical usage compared with actual usage",
+            "Waste and stock leakage detection",
+            "POS sales data connections to improve inventory accuracy",
+            "Digital inventory counts",
+            "Custom inventory count sheets",
+            "Inventory categories and storage locations",
+            "Ingredient units and conversion factors",
+            "Stock quantities and valuation",
+            "Opening and closing inventory values",
+            "Inventory value changes over a selected period",
+            "Product prices updated from invoice data",
+            "Track stock purchased, used and remaining",
+            "Multiple-location inventory management",
+            "Inventory count history",
+            "Identify discrepancies and potential waste",
+            "Ingredient quantities and yield conversions",
+            "Par levels and desired stock levels",
+            "On-hand stock tracking",
+            "Suggested ordering based on stock requirements",
+            "Theoretical food cost",
+            "Actual versus theoretical ingredient usage",
+            "Food usage reports",
+            "Inventory and purchasing analysis"
+          ]
+        },
+        {
+          "tabId": "inventory.checklist",
+          "functions": [
+            "Opening and closing checklists",
+            "Daily, weekly and monthly checklists",
+            "Kitchen opening and closing procedures",
+            "Front-of-house checklists",
+            "Cleaning and sanitation schedules",
+            "Food safety and HACCP checks",
+            "Chiller and freezer temperature logs",
+            "Custom checklists by outlet, department and shift",
+            "Scheduled tasks, reminders and overdue alerts",
+            "SOPs accessible directly from checklist items",
+            "Photo evidence attached to completed checks",
+            "Reference photos to define the required standard",
+            "Verification of submitted photos against the standard",
+            "Internal restaurant audits",
+            "Brand-standard audits",
+            "Food safety and hygiene inspections",
+            "Outlet inspection scoring",
+            "Pass/fail results for individual checks",
+            "Evidence-based audit records",
+            "Identification of recurring non-compliance",
+            "Audit history and comparisons between outlets",
+            "Corrective actions for failed audits",
+            "Training lessons and SOP-based learning",
+            "Training recommendations based on repeated mistakes",
+            "Task ownership by employee or role",
+            "Missed-task reminders",
+            "Escalation to supervisors and managers",
+            "Issues assigned to named owners with due dates",
+            "Automatic reminders and escalation",
+            "Confirmation that corrective actions are closed",
+            "AI-assisted photo verification and pattern detection"
+          ]
+        },
+        {
+          "tabId": "inventory.equipment",
+          "functions": [
+            "Chiller and freezer temperature logs",
+            "Equipment register and asset records",
+            "Equipment service and repair history",
+            "Preventive maintenance schedules",
+            "Maintenance contracts and warranties",
+            "Breakdown reporting",
+            "Work orders assigned to responsible staff",
+            "Repair deadlines and status tracking",
+            "Escalation of unresolved maintenance issues",
+            "Temperature sensors and equipment monitoring",
+            "Repeat-fault tracking to identify repair-versus-replace decisions"
+          ]
+        }
+      ]
+    },
+    {
+      "section": "Menu",
+      "tabIds": [
+        {
+          "tabId": "menu.items",
+          "functions": [
+            "Recipe and prep-method library",
+            "Recipe photos and instructional videos",
+            "Match supplier product names and SKUs to internal ingredients",
+            "Ingredient units and conversion factors",
+            "Ingredient master database",
+            "Recipes and sub-recipes",
+            "Prep recipes and finished-dish recipes",
+            "Ingredient quantities and yield conversions",
+            "Portion-level costing",
+            "Cost per recipe and per serving",
+            "Automatically updated ingredient costs",
+            "Recipe cards for kitchen tablets",
+            "Recipe photos and videos",
+            "Allergen tracking",
+            "Prep and product labels",
+            "AI-assisted ingredient matching and recipe costing"
+          ]
+        },
+        {
+          "tabId": "menu.cost",
+          "functions": [
+            "Stock variance identification",
+            "Theoretical usage compared with actual usage",
+            "Record quantities, units, prices, taxes and charges",
+            "Compare prices across suppliers",
+            "Identify unexpected price increases",
+            "Maintain product-level purchase price history",
+            "Stock quantities and valuation",
+            "Product prices updated from invoice data",
+            "Portion-level costing",
+            "Cost per recipe and per serving",
+            "Automatically updated ingredient costs",
+            "Recipe profitability analysis",
+            "AI-assisted ingredient matching and recipe costing",
+            "Actual food cost",
+            "Theoretical food cost",
+            "Actual versus theoretical ingredient usage",
+            "Price movement reports",
+            "Ingredient price alerts",
+            "Food cost as a percentage of sales",
+            "Prime cost tracking (food plus labor)",
+            "Sales mix analysis",
+            "Dish-level contribution and profitability analysis",
+            "Identify best-selling and high-margin dishes",
+            "Identify popular dishes with low margins",
+            "Identify low-selling dishes",
+            "Menu engineering matrix: Stars, Plow Horses, Puzzles and Dogs",
+            "Assess the impact of ingredient price changes on menu margins",
+            "Support menu pricing decisions"
+          ]
+        }
+      ]
+    },
+    {
+      "section": "Timesheet",
+      "tabIds": [
+        {
+          "tabId": "timesheet.clock",
+          "functions": []
+        },
+        {
+          "tabId": "timesheet.schedule",
+          "functions": [
+            "Shift scheduling and coverage monitoring",
+            "Team announcements and communication"
+          ]
+        }
+      ]
+    }
+  ]
+}
