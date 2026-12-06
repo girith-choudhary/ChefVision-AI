@@ -3,18 +3,28 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import * as api from "./api";
 import { AppContext, type AppState } from "./app-context";
 import { inventoryFromReceipts } from "./planning";
+import { sampleReceipts, seedEvents, seedRecipes } from "./seed";
 import type { InventoryRecord, InvoiceRecord, PlannedEvent, Receipt, Recipe, Session } from "./types";
 
 const SESSION_KEY = "chefvision.session";
 
+// Demo mode: no sign-in required. The app boots with a local admin session and
+// runs against seeded browser data; nothing is sent to the backend API.
+const DEMO_SESSION: Session = {
+  token: null,
+  role: "admin",
+  restaurantId: "demo-restaurant",
+  email: "owner@chefvision.test",
+};
+
 function readSession(): Session | null {
   try {
     const raw = sessionStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as Session) : null;
+    if (raw) return JSON.parse(raw) as Session;
   } catch {
     sessionStorage.removeItem(SESSION_KEY);
-    return null;
   }
+  return DEMO_SESSION;
 }
 
 function readStorage<T>(key: string | null, fallback: T): T {
@@ -85,14 +95,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
   const scope = session ? `chefvision.${session.restaurantId}` : null;
 
-  const [receipts, setReceipts] = usePersistentState<Receipt[]>(scope && `${scope}.receipts`, []);
-  const [recipes, setRecipes] = usePersistentState<Recipe[]>(scope && `${scope}.recipes`, []);
-  const [events, setEvents] = usePersistentState<PlannedEvent[]>(scope && `${scope}.events`, []);
+  // Demo mode: inventory is derived locally from receipts; the API is never called.
+  const offline = true;
+  const token = session?.token ?? null;
+
+  const [receipts, setReceipts] = usePersistentState<Receipt[]>(scope && `${scope}.receipts`, offline ? sampleReceipts() : []);
+  const [recipes, setRecipes] = usePersistentState<Recipe[]>(scope && `${scope}.recipes`, offline ? seedRecipes : []);
+  const [events, setEvents] = usePersistentState<PlannedEvent[]>(scope && `${scope}.events`, offline ? seedEvents : []);
   const [serverInventory, setServerInventory] = useState<InventoryRecord[]>([]);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
-
-  const offline = false;
-  const token = session?.token ?? null;
 
   const signIn = useCallback(async (email: string, password: string) => {
     setAuthenticating(true);
@@ -115,7 +126,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(() => {
     sessionStorage.removeItem(SESSION_KEY);
-    setSession(null);
+    setSession(DEMO_SESSION);
     setServerInventory([]);
   }, []);
 

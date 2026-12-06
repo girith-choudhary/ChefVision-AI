@@ -132,7 +132,9 @@ ChefVision-AI/
 │   ├── sql/                # PostgreSQL schema migrations (pgvector, tables, seeds)
 │   └── scripts/            # Database migration and evaluation scripts
 ├── Ocr-Model-1/            # FastAPI microservice running OpenCV & Tesseract OCR
-├── product/                # Next.js landing page & design workspace prototype
+├── product/                  # Product workspace
+│   ├── web/                  #   Next.js app (UI prototype & design workspace)
+│   └── server/               #   Spring Boot backend microservices (Java)
 └── docs/screenshots/       # Application screenshots and demo assets
 ```
 

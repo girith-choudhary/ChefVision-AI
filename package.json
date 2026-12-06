@@ -4,8 +4,8 @@
     "@neon/env": "^1.4.2"
   },
   "scripts": {
-    "dev": "npm --prefix product run dev",
-    "build": "npm --prefix product run build",
-    "start": "npm --prefix product run start"
+    "dev": "npm --prefix product/web run dev",
+    "build": "npm --prefix product/web run build",
+    "start": "npm --prefix product/web run start"
   }
 }
