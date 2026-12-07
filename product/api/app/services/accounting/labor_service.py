@@ -16,7 +16,7 @@ from app.services.accounting.models import (
 )
 
 
-def _pairs(events: list[Timesheet]) -> list[tuple[datetime, datetime]]:
+def _pairs(events: list[Timesheet]) -> list[tuple[Timesheet, Timesheet]]:
     by_employee = defaultdict(list)
     for event in sorted(events, key=lambda row: (row.employee_id, row.event_at)):
         by_employee[event.employee_id].append(event)
@@ -27,7 +27,7 @@ def _pairs(events: list[Timesheet]) -> list[tuple[datetime, datetime]]:
             if event.event_type == "clock_in":
                 clock_in = event
             elif clock_in is not None:
-                pairs.append((clock_in.event_at, event.event_at))
+                pairs.append((clock_in, event))
                 clock_in = None
     return pairs
 
@@ -51,11 +51,11 @@ async def labor_cost_summary(
     by_employee = defaultdict(lambda: {"hours": Decimal("0"), "cost": Decimal("0")})
     for clock_in, clock_out in _pairs(events):
         employee = employee_map[clock_in.employee_id]
-        hours = Decimal(str((clock_out - clock_in).total_seconds() / 3600))
+        hours = Decimal(str((clock_out.event_at - clock_in.event_at).total_seconds() / 3600))
         if hours <= 0:
             continue
         cost = hours * employee.pay_rate
-        day = clock_in.date()
+        day = clock_in.event_at.date()
         if day < start_date or day >= end_date:
             continue
         by_role[employee.role]["hours"] += hours

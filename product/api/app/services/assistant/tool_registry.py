@@ -5,6 +5,7 @@ import binascii
 import json
 import logging
 import re
+from numbers import Real
 from collections.abc import Callable
 from typing import Any
 
@@ -303,3 +304,142 @@ def tool_result_context(message: str, tool_name: str, result: dict[str, Any]) ->
         f"Tool used: {tool_name}\n"
         f"Tool result:\n{json.dumps(result, default=str)}"
     )
+
+
+_LABEL_KEYS = (
+    "dish_name", "name", "item_name", "recipe_name", "restaurant_name",
+    "supplier_name", "title", "category", "business_date",
+)
+_VALUE_KEYS = (
+    "quantity", "net_sales", "suggested_quantity", "estimated_cost",
+    "usage_cost", "waste_cost", "variance_units", "amount",
+    "total_revenue", "value",
+)
+_PREFERRED_COLUMNS = (
+    "dish_name", "quantity", "net_sales", "sales_mix_pct", "margin_pct",
+    "item_name", "category", "status", "business_date",
+)
+
+
+def _display_text(value: Any) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, float):
+        return f"{value:,.2f}".rstrip("0").rstrip(".")
+    return str(value)
+
+
+def _extract_rows(content: Any) -> list[dict[str, Any]]:
+    if isinstance(content, list) and all(isinstance(row, dict) for row in content):
+        return content
+    if isinstance(content, dict):
+        for key in ("items", "rows", "results", "data"):
+            value = content.get(key)
+            if isinstance(value, list) and all(isinstance(row, dict) for row in value):
+                return value
+    return []
+
+
+def _ui_title(tool_name: str) -> str:
+    return tool_name.removeprefix("get_").removeprefix("list_").replace("_", " ").title()
+
+
+def _metric_label(key: str) -> str:
+    return key.replace("_", " ").title()
+
+
+def _tool_ui_node(tool_name: str, result: dict[str, Any]) -> dict[str, Any] | None:
+    if result.get("status") != 200:
+        return None
+
+    rows = _extract_rows(result.get("content"))
+    if len(rows) < 2:
+        return None
+
+    preferred = [
+        key for key in _PREFERRED_COLUMNS
+        if any(key in row for row in rows[:10])
+    ]
+    general = [
+        key for key in rows[0]
+        if key not in preferred
+        and not key.endswith("_id")
+        and key not in {"id", "restaurant_id", "created_at", "updated_at"}
+        and not isinstance(rows[0].get(key), (dict, list))
+    ]
+    columns = (preferred + general)[:5]
+    if not columns:
+        return None
+
+    label_key = next((key for key in _LABEL_KEYS if key in columns), None)
+    value_key = next((key for key in _VALUE_KEYS if key in columns), None)
+    if label_key is None or value_key is None:
+        return None
+
+    chart_data: list[dict[str, Any]] = []
+    seen_labels: set[str] = set()
+    for row in rows:
+        value = row.get(value_key)
+        label_value = row.get(label_key)
+        if (
+            not isinstance(value, Real)
+            or isinstance(value, bool)
+            or label_value is None
+            or str(label_value) in seen_labels
+        ):
+            continue
+        seen_labels.add(str(label_value))
+        chart_data.append({
+            "label": _display_text(label_value),
+            "value": float(value),
+        })
+        if len(chart_data) == 5:
+            break
+
+    if len(chart_data) < 2:
+        return None
+
+    children: list[dict[str, Any]] = []
+    children.append({
+        "component": "Chart",
+        "title": _metric_label(value_key),
+        "data": chart_data,
+    })
+    children.append({
+        "component": "Table",
+        "columns": [_metric_label(column) for column in columns],
+        "rows": [[_display_text(row.get(column)) for column in columns] for row in rows[:6]],
+    })
+
+    return {
+        "component": "Card",
+        "title": _ui_title(tool_name),
+        "children": [{
+            "component": "Stack",
+            "direction": "col",
+            "gap": 3,
+            "children": children,
+        }],
+    }
+
+
+def combined_render_ui(tool_results: list[tuple[str, dict[str, Any]]]) -> dict[str, Any] | None:
+    nodes: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for tool_name, result in tool_results:
+        node = _tool_ui_node(tool_name, result)
+        if node is None:
+            continue
+        fingerprint = json.dumps(node, sort_keys=True, default=str)
+        if fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        nodes.append(node)
+        if len(nodes) == 2:
+            break
+
+    if not nodes:
+        return None
+    if len(nodes) == 1:
+        return nodes[0]
+    return {"component": "Stack", "direction": "col", "gap": 4, "children": nodes}

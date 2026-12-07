@@ -10,6 +10,7 @@ from app.services.traces import service as trace_service
 from app.services.traces.service import ChatTraceContext, SpanContext
 from app.services.assistant.tool_registry import (
     build_tools,
+    combined_render_ui,
     execute_tool,
     tool_result_context,
 )
@@ -256,7 +257,12 @@ async def chat(
         ):
             if kind == "final":
                 reply = text
-        trace_id = await trace_service.finish_chat_turn(session, trace_context, reply=reply)
+        trace_id = await trace_service.finish_chat_turn(
+            session,
+            trace_context,
+            reply=reply,
+            render_ui=None,
+        )
         return {
             "reply": reply,
             "render_ui": None,
@@ -295,6 +301,7 @@ async def stream_chat(
         reply = "Empty response."
         prompt = message
         sources: list[dict[str, str]] = []
+        tool_results: list[tuple[str, dict[str, Any]]] = []
         tool_call_id_base = f"tool_{time.time_ns()}"
 
         if app is not None:
@@ -307,6 +314,7 @@ async def stream_chat(
                 trace_context=trace_context,
             )
             prompt_sections: list[str] = []
+            tool_results: list[tuple[str, dict[str, Any]]] = []
 
             for index, (tool_name, arguments) in enumerate(selected_tools):
                 tool_call_id = f"{tool_call_id_base}_{index}"
@@ -335,6 +343,7 @@ async def stream_chat(
                         output_text=json.dumps(result, default=str),
                     )
                     prompt_sections.append(tool_result_context(message, tool_name, result))
+                    tool_results.append((tool_name, result))
                     tool_sources = [{
                         "id": f"{tool_name}_{tool_call_id}",
                         "domain": "ChefVision API",
@@ -379,7 +388,13 @@ async def stream_chat(
             elif kind == "final":
                 reply = text
         yield _step("working", "Working on it", "done")
-        trace_id = await trace_service.finish_chat_turn(session, trace_context, reply=reply)
+        render_ui = combined_render_ui(tool_results)
+        trace_id = await trace_service.finish_chat_turn(
+            session,
+            trace_context,
+            reply=reply,
+            render_ui=render_ui,
+        )
     except Exception as exc:  # surface upstream failures as an SSE error event
         await trace_service.fail_chat_turn(session, trace_context, error=exc)
         yield _step("working", "Working on it", "error")
@@ -390,7 +405,7 @@ async def stream_chat(
     yield _sse({
         "done": True,
         "reply": reply,
-        "render_ui": None,
+        "render_ui": render_ui,
             "sources": sources,
         "trace_id": str(trace_id) if trace_id else None,
     })
