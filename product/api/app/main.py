@@ -13,6 +13,7 @@ from app.services.inventory.router import router as inventory_router
 from app.services.inventory.service import seed_if_empty
 from app.services.llm.decision.router import router as llm_decision_router
 from app.services.llm.kernel.router import router as llm_kernel_router
+from app.services.menu import models as menu_models  # noqa: F401 — registers tables
 from app.services.system.router import router as system_router
 from app.services.system.router import health_router
 from app.services.traces import models as traces_models  # noqa: F401 — registers tables
@@ -38,6 +39,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.state.settings = settings
 
 app.add_middleware(
     CORSMiddleware,

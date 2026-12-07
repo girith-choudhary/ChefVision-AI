@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 
 from fastapi import HTTPException
@@ -9,18 +10,18 @@ from app.services.accounting.common import get_supplier, row_dict, scalar_dict
 from app.services.accounting.invoice_service import _paid_amount, unexpected_price_increases
 from app.services.accounting.models import (
     AccountingExport,
-    AccountingItemLocation,
     BillPayment,
     Invoice,
     InvoiceItem,
     Item,
     ItemCost,
     ItemStock,
-    ItemVendorMapping,
     PurchaseOrder,
     PurchaseOrderItem,
     Restaurant,
     Supplier,
+    SupplierContract,
+    SupplierContractItem,
 )
 
 
@@ -29,14 +30,16 @@ async def create_purchase_order(session: AsyncSession, payload) -> dict:
         raise HTTPException(404, "Restaurant not found")
     await get_supplier(session, payload.supplier_id)
     item_ids = {line.item_id for line in payload.lines}
-    if any(await session.get(Item, item_id) is None for item_id in item_ids):
-        raise HTTPException(404, "One or more items not found")
+    for item_id in item_ids:
+        if await session.get(Item, item_id) is None:
+            raise HTTPException(404, "One or more items not found")
     order = PurchaseOrder(
         restaurant_id=payload.restaurant_id,
         supplier_id=payload.supplier_id,
         supplier_contract_id=payload.supplier_contract_id,
         order_number=payload.order_number,
         status="submitted" if payload.integration_source else "draft",
+        order_date=date.today(),
         expected_date=payload.expected_date,
         notes=payload.notes,
     )
@@ -95,21 +98,20 @@ async def order_guide(
     if category:
         query = query.where(func.lower(Item.category) == category.lower())
     if supplier_id:
-        mapped_ids = select(ItemVendorMapping.item_id).where(
-            ItemVendorMapping.restaurant_id == restaurant_id,
-            ItemVendorMapping.supplier_id == supplier_id,
+        mapped_ids = (
+            select(SupplierContractItem.item_id)
+            .join(SupplierContract, SupplierContract.id == SupplierContractItem.supplier_contract_id)
+            .where(
+                SupplierContract.restaurant_id == restaurant_id,
+                SupplierContract.supplier_id == supplier_id,
+                SupplierContract.status == "active",
+            )
         )
         query = query.where(ItemStock.item_id.in_(mapped_ids))
     rows = await session.execute(query)
-    locations = {
-        row.item_id: row.storage_location
-        for row in (await session.scalars(
-            select(AccountingItemLocation).where(AccountingItemLocation.restaurant_id == restaurant_id)
-        )).all()
-    }
     result = []
     for stock, item in rows:
-        location = locations.get(item.id, "Unassigned")
+        location = stock.location or "Unassigned"
         if storage_location and location.lower() != storage_location.lower():
             continue
         suggested = max(stock.par_quantity - stock.quantity, Decimal("0"))

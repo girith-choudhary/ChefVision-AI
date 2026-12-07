@@ -19,7 +19,7 @@ def _decision_value(answers: dict[str, Any], question: str, key: str) -> float:
     return float(value)
 
 
-def _error_message(response: httpx.Response) -> str:
+def error_message(response: httpx.Response) -> str:
     try:
         detail = response.json().get("detail", {})
         if isinstance(detail, dict):
@@ -119,7 +119,7 @@ async def classify_images(files: list[UploadFile]) -> ImageDecision:
     if response.status_code in {status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN}:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "SubQ rejected the configured API key")
     if response.is_error:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, _error_message(response))
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, error_message(response))
 
     try:
         body: dict[str, Any] = response.json()

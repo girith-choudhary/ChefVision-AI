@@ -205,7 +205,7 @@ async def waste_and_leakage(
           AND t.transaction_type IN ('waste', 'count_adjustment')
           AND (CAST(:restaurant_id AS INTEGER) IS NULL OR t.restaurant_id = :restaurant_id)
         GROUP BY t.restaurant_id, r.name, t.item_id, i.name
-        ORDER BY leakage_quantity + waste_quantity DESC
+        ORDER BY 2 + 1 DESC
         """,
         {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
     )
@@ -368,7 +368,10 @@ async def pos_data_connections(session: AsyncSession) -> list[dict]:
 
 
 async def price_movements(session: AsyncSession, only_alerts: bool = False) -> list[dict]:
-    threshold_sql = "AND change_pct >= :threshold" if only_alerts else ""
+    threshold_sql = (
+        "AND ((unit_cost - previous_cost) / NULLIF(previous_cost, 0) * 100) >= :threshold"
+        if only_alerts else ""
+    )
     return await _rows(
         session,
         f"""
@@ -624,10 +627,10 @@ async def inventory_purchasing_analysis(session: AsyncSession) -> list[dict]:
         session,
         f"""
         WITH costs AS ({_ITEM_COST_SQL}), purchases AS (
-            SELECT ii.restaurant_id, ii.item_id, SUM(ii.quantity) AS purchased_quantity,
+            SELECT inv.restaurant_id, ii.item_id, SUM(ii.quantity) AS purchased_quantity,
                    SUM(ii.line_total) AS purchase_spend
             FROM invoice_items ii JOIN invoices inv ON inv.id = ii.invoice_id
-            GROUP BY ii.restaurant_id, ii.item_id
+            GROUP BY inv.restaurant_id, ii.item_id
         )
         SELECT s.restaurant_id, r.name AS restaurant_name, s.item_id, i.name AS item_name,
                i.base_unit AS unit, s.quantity AS stock_quantity, s.par_quantity,

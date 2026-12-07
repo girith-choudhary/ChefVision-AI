@@ -2,12 +2,14 @@ import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.restaurant_context import get_current_restaurant_id
 from app.services.accounting import common, invoice_service, labor_service, purchase_service
-from app.services.accounting.document_ingestion import ingest_accounting_document
+from app.services.accounting.document_ingestion import ingest_accounting_document, ingest_accounting_document_stream
 from app.services.accounting.schemas import (
     AccountingCategoryCreate,
     BillPaymentCreate,
@@ -91,6 +93,22 @@ async def upload_accounting_document(
     session: AsyncSession = Depends(get_session),
 ):
     return await ingest_accounting_document(session, restaurant_id=restaurant_id, upload=file)
+
+
+@router.post("/documents/upload/stream")
+async def upload_accounting_document_stream(
+    restaurant_id: int = Form(...),
+    file: UploadFile = File(...),
+    session: AsyncSession = Depends(get_session),
+):
+    """Streaming upload that emits SSE progress events for each pipeline step."""
+
+    async def generate():
+        async for event in ingest_accounting_document_stream(session, restaurant_id=restaurant_id, upload=file):
+            yield f"data: {json.dumps(event, default=str)}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(generate(), media_type="text/event-stream")
 
 
 @router.post("/invoices/upload")
@@ -181,7 +199,7 @@ async def create_purchase_order(payload: PurchaseOrderCreate, session: AsyncSess
 @router.get("/order-guide")
 @ai_tool(description="Read a vendor order guide with par levels and on-hand stock", name="order_guide")
 async def order_guide(
-    restaurant_id: int,
+    restaurant_id: int = Depends(get_current_restaurant_id),
     supplier_id: int | None = None,
     category: str | None = None,
     storage_location: str | None = None,

@@ -1,8 +1,17 @@
+from datetime import date
+from decimal import Decimal
+
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.accounting.models import AccountingCategory, Item, ItemVendorMapping, Supplier
+from app.services.accounting.models import (
+    AccountingCategory,
+    Item,
+    Supplier,
+    SupplierContract,
+    SupplierContractItem,
+)
 
 
 def row_dict(row):
@@ -44,16 +53,50 @@ async def update_supplier(session: AsyncSession, supplier_id: int, payload) -> S
     return supplier
 
 
-async def create_vendor_mapping(session: AsyncSession, payload) -> ItemVendorMapping:
+async def create_vendor_mapping(session: AsyncSession, payload) -> SupplierContractItem:
     query = select(Item).where(Item.id == payload.item_id)
     if await session.scalar(query) is None:
         raise HTTPException(404, "Item not found")
     await get_supplier(session, payload.supplier_id)
-    mapping = ItemVendorMapping(**payload.model_dump())
-    session.add(mapping)
+    contract = await session.scalar(
+        select(SupplierContract).where(
+            SupplierContract.supplier_id == payload.supplier_id,
+            SupplierContract.restaurant_id == payload.restaurant_id,
+        )
+    )
+    if contract is None:
+        contract = SupplierContract(
+            supplier_id=payload.supplier_id,
+            restaurant_id=payload.restaurant_id,
+            name="Vendor mapping terms",
+            start_date=date.today(),
+            status="active" if payload.active else "inactive",
+        )
+        session.add(contract)
+        await session.flush()
+
+    contract_item = await session.scalar(
+        select(SupplierContractItem).where(
+            SupplierContractItem.supplier_contract_id == contract.id,
+            SupplierContractItem.item_id == payload.item_id,
+        )
+    )
+    if contract_item is None:
+        contract_item = SupplierContractItem(
+            supplier_contract_id=contract.id,
+            item_id=payload.item_id,
+            agreed_unit_cost=Decimal("0"),
+            vendor_sku=payload.vendor_sku,
+            vendor_name=payload.vendor_name,
+        )
+        session.add(contract_item)
+    else:
+        contract_item.vendor_sku = payload.vendor_sku or contract_item.vendor_sku
+        contract_item.vendor_name = payload.vendor_name or contract_item.vendor_name
+
     await session.commit()
-    await session.refresh(mapping)
-    return mapping
+    await session.refresh(contract_item)
+    return contract_item
 
 
 async def list_vendor_mappings(
@@ -61,13 +104,17 @@ async def list_vendor_mappings(
     restaurant_id: int,
     supplier_id: int | None = None,
     item_id: int | None = None,
-) -> list[ItemVendorMapping]:
-    query = select(ItemVendorMapping).where(ItemVendorMapping.restaurant_id == restaurant_id)
+) -> list[SupplierContractItem]:
+    query = (
+        select(SupplierContractItem)
+        .join(SupplierContract, SupplierContract.id == SupplierContractItem.supplier_contract_id)
+        .where(SupplierContract.restaurant_id == restaurant_id)
+    )
     if supplier_id:
-        query = query.where(ItemVendorMapping.supplier_id == supplier_id)
+        query = query.where(SupplierContract.supplier_id == supplier_id)
     if item_id:
-        query = query.where(ItemVendorMapping.item_id == item_id)
-    return list((await session.scalars(query.order_by(ItemVendorMapping.id))).all())
+        query = query.where(SupplierContractItem.item_id == item_id)
+    return list((await session.scalars(query.order_by(SupplierContractItem.id))).all())
 
 
 async def create_accounting_category(session: AsyncSession, payload) -> AccountingCategory:

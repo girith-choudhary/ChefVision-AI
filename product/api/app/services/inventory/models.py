@@ -1,70 +1,36 @@
 from datetime import date, datetime
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
-from sqlalchemy import text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
 
 
-class InventoryItem(Base):
-    __tablename__ = "inventory_items"
+class InventoryCount(Base):
+    __tablename__ = "inventory_counts"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    restaurant_id: Mapped[int] = mapped_column(
-        ForeignKey("restaurants.id"), default=1, server_default=text("1")
-    )
-    name: Mapped[str] = mapped_column(String(120))
-    category: Mapped[str] = mapped_column(String(60), default="Uncategorized")
-    location: Mapped[str] = mapped_column(String(60), default="Main kitchen")
-    quantity: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
-    unit: Mapped[str] = mapped_column(String(16), default="ea")
-    conversion: Mapped[str] = mapped_column(String(60), default="")
-    unit_cost: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
-    cost_source: Mapped[str] = mapped_column(String(80), default="")
-    par_level: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
-    par_unit: Mapped[str] = mapped_column(String(16), default="")
-    desired_level: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
-    opening_quantity: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
-    yield_factor: Mapped[float] = mapped_column(Numeric(6, 3), default=1)
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-
-class StockCount(Base):
-    __tablename__ = "inventory_stock_counts"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    restaurant_id: Mapped[int] = mapped_column(default=1)
-    sheet_name: Mapped[str] = mapped_column(String(120))
+    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"))
+    count_number: Mapped[str] = mapped_column(String(60), unique=True)
     status: Mapped[str] = mapped_column(String(24), default="draft")
-    counted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sheet_name: Mapped[str] = mapped_column(String(120))
     created_by: Mapped[str] = mapped_column(String(120), default="")
+    counted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class StockCountLine(Base):
-    __tablename__ = "inventory_stock_count_lines"
+class InventoryCountLine(Base):
+    __tablename__ = "inventory_count_lines"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    stock_count_id: Mapped[int] = mapped_column(ForeignKey("inventory_stock_counts.id"))
-    inventory_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"))
-    expected_quantity: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
-    counted_quantity: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
-
-
-class StockTransaction(Base):
-    __tablename__ = "inventory_stock_transactions"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    inventory_item_id: Mapped[int] = mapped_column(ForeignKey("inventory_items.id"))
-    transaction_type: Mapped[str] = mapped_column(String(24))
-    quantity_delta: Mapped[float] = mapped_column(Numeric(12, 2))
-    unit_cost: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
-    reason: Mapped[str] = mapped_column(String(180), default="")
-    reference: Mapped[str] = mapped_column(String(120), default="")
-    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    inventory_count_id: Mapped[int] = mapped_column(ForeignKey("inventory_counts.id"))
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
+    system_quantity: Mapped[float] = mapped_column(Numeric(18, 4), default=0)
+    counted_quantity: Mapped[float | None] = mapped_column(Numeric(18, 4), nullable=True)
+    item_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("item_transactions.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ChecklistTemplate(Base):

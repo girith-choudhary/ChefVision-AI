@@ -7,16 +7,16 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "../../shared/ui";
 import type { AccountingStatus, AccountingTone } from "./data";
 
-export const money = (value: number, fractionDigits = 0) =>
-  value.toLocaleString("en-US", {
+export const money = (value: number | null | undefined, fractionDigits = 0) =>
+  (value ?? 0).toLocaleString("en-US", {
     style: "currency",
     currency: "USD",
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
   });
 
-export const percent = (value: number, fractionDigits = 0) =>
-  `${value.toLocaleString("en-US", { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })}%`;
+export const percent = (value: number | null | undefined, fractionDigits = 0) =>
+  `${(value ?? 0).toLocaleString("en-US", { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits })}%`;
 
 const statusTones: Record<AccountingStatus, AccountingTone> = {
   "Needs review": "amber",
@@ -191,9 +191,9 @@ export function DetailShell({
         key="detail"
         aria-label={label}
         animate={{ x: 0, opacity: 1 }}
-        className="absolute inset-0 z-10 overflow-y-auto bg-surface p-4 sm:p-5"
-        exit={{ x: "100%", opacity: 0 }}
-        initial={{ x: "100%", opacity: 0.8 }}
+        className="overflow-y-auto bg-surface p-4 sm:p-5"
+        exit={{ opacity: 0 }}
+        initial={{ opacity: 0 }}
         transition={push}
       >
         <button

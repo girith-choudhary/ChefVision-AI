@@ -8,6 +8,10 @@ import { ChatLoading, ChatToolCalls, QueueStrip, type ChatSource } from "./chat-
 import RenderNode from "../../ask/RenderNode";
 import { isUINode, type UINode } from "../../ask/ui-node";
 import MarkdownText from "../../ask/MarkdownText";
+import {
+  AssistantVoiceClient,
+  type AssistantVoiceState,
+} from "@/lib/assistant-voice";
 
 /** FastAPI server (product/api). Override with NEXT_PUBLIC_API_URL. */
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -298,10 +302,144 @@ export default function HomePage() {
   const [queue, setQueue] = useState<string[]>([]);
   const nextIdRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const voiceClientRef = useRef<AssistantVoiceClient | null>(null);
+  const voiceIdRef = useRef(0);
+  const voicePromptRef = useRef("");
+  const voiceCallsRef = useRef<ToolCallItem[]>([]);
+  const voiceSourcesRef = useRef<ChatSource[]>([]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [exchanges, thinking, pendingPrompt, pendingCalls, pendingSteps, pendingText]);
+
+  useEffect(() => () => voiceClientRef.current?.stop(), []);
+
+  const resetVoicePending = () => {
+    setThinking(false);
+    setPendingPrompt(null);
+    setPendingText("");
+    setPendingCalls([]);
+    setPendingSteps([]);
+  };
+
+  const finishVoiceExchange = (content: string, tone: "default" | "danger" = "default") => {
+    setExchanges((current) => [
+      ...current,
+      {
+        id: voiceIdRef.current,
+        prompt: voicePromptRef.current,
+        ui: {
+          component: "Text",
+          content,
+          size: "base",
+          tone,
+        },
+        attachments: [],
+        sources: voiceSourcesRef.current,
+        calls: voiceCallsRef.current,
+      },
+    ]);
+    resetVoicePending();
+    voicePromptRef.current = "";
+    voiceCallsRef.current = [];
+    voiceSourcesRef.current = [];
+  };
+
+  const beginVoiceTurn = (prompt: string) => {
+    nextIdRef.current += 1;
+    voiceIdRef.current = nextIdRef.current;
+    voicePromptRef.current = prompt;
+    voiceCallsRef.current = [];
+    voiceSourcesRef.current = [];
+    setPendingPrompt({ prompt, attachments: [] });
+    setThinking(true);
+    setPendingText("");
+    setPendingCalls([]);
+    setPendingSteps([]);
+  };
+
+  const stopVoiceSession = () => {
+    voiceClientRef.current?.stop();
+    setListening(false);
+  };
+
+  const startVoiceSession = async () => {
+    if (voiceClientRef.current?.isActive) return;
+
+    const client = new AssistantVoiceClient(API_URL, {
+      onStateChange: (state: AssistantVoiceState) => {
+        if (state === "closed") setListening(false);
+        if (state === "thinking") setThinking(true);
+      },
+      onTranscript: ({ text, isFinal }) => {
+        if (isFinal && text.trim()) beginVoiceTurn(text);
+      },
+      onAssistantStep: (step) => {
+        setPendingSteps((current) => [...current.filter((item) => item.id !== step.id), step]);
+      },
+      onAssistantDelta: (delta) => {
+        setPendingText((current) => current + delta);
+      },
+      onToolCall: (call) => {
+        voiceCallsRef.current.push({
+          id: call.id,
+          tool: call.tool,
+          state: "input-available",
+        });
+        setPendingCalls([...voiceCallsRef.current]);
+      },
+      onToolResult: ({ id, state, result, error, sources }) => {
+        const index = voiceCallsRef.current.findIndex((item) => item.id === id);
+        if (index !== -1) {
+          voiceCallsRef.current[index] = {
+            ...voiceCallsRef.current[index],
+            state,
+            result,
+            error,
+          };
+          setPendingCalls([...voiceCallsRef.current]);
+        }
+        if (Array.isArray(sources)) {
+          voiceSourcesRef.current.push(...sources.filter((source): source is ChatSource => {
+            return (
+              typeof source === "object" &&
+              source !== null &&
+              "id" in source &&
+              "domain" in source &&
+              "title" in source &&
+              "quote" in source
+            );
+          }));
+        }
+      },
+      onTurnComplete: (reply) => {
+        finishVoiceExchange(reply);
+      },
+      onError: (message) => {
+        finishVoiceExchange(message, "danger");
+      },
+      onClose: () => {
+        voiceClientRef.current = null;
+        setListening(false);
+        resetVoicePending();
+      },
+    });
+    voiceClientRef.current = client;
+
+    try {
+      await client.start();
+      setListening(true);
+    } catch (error) {
+      client.stop();
+      voiceClientRef.current = null;
+      setListening(false);
+      beginVoiceTurn("Voice session");
+      finishVoiceExchange(
+        error instanceof Error ? error.message : "Microphone access failed.",
+        "danger",
+      );
+    }
+  };
 
   const handleSubmit = async (value: string, attachments: PromptAttachment[] = []) => {
     if (!value.trim()) return;
@@ -469,8 +607,14 @@ export default function HomePage() {
               ]}
               headerText=""
               listening={listening}
-              onListeningStop={() => setListening(false)}
-              onMicClick={() => setListening((value) => !value)}
+              onListeningStop={stopVoiceSession}
+              onMicClick={() => {
+                if (listening) {
+                  stopVoiceSession();
+                  return;
+                }
+                void startVoiceSession();
+              }}
               onSubmit={(value, _model, { attachments }) => {
                 void handleSubmit(value, attachments);
               }}

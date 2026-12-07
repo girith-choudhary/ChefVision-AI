@@ -1,6 +1,8 @@
 import re
+import time
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from typing import AsyncGenerator
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +10,7 @@ from sqlalchemy import func, select
 
 from app.services.accounting.models import Invoice, InvoiceItem, Item, ItemStock, ItemTransaction, PurchaseOrder, PurchaseOrderItem, Supplier, UploadedDocument
 from app.services.documents import classify_document_text, classify_image_bytes, parse_document_async
+from app.services.traces import service as trace_service
 
 
 FIELD_PATTERNS = {
@@ -137,7 +140,7 @@ async def _save_invoice(session: AsyncSession, restaurant_id: int, fields: dict)
         subtotal=sum((line["quantity"] * line["unit_cost"] for line in fields["lines"]), Decimal("0")),
         tax=fields.get("tax") or Decimal("0"),
         total=fields.get("total") or Decimal("0"),
-        notes="Created from Reducto extraction",
+        notes="Created from document extraction",
     )
     session.add(invoice)
     await session.flush()
@@ -173,7 +176,7 @@ async def _save_purchase_order(session: AsyncSession, restaurant_id: int, fields
         order_number=fields.get("order_number") or f"DOC-{datetime.now().strftime('%Y%m%d%H%M%S')}",
         status="received",
         order_date=_date(fields.get("order_date")) or date.today(),
-        notes="Created from Reducto extraction",
+        notes="Created from document extraction",
     )
     session.add(order)
     await session.flush()
@@ -244,6 +247,130 @@ async def ingest_accounting_document(
             column: getattr(document, column)
             for column in ("id", "filename", "content_type", "size_bytes", "classification", "classification_confidence", "target_table", "target_id")
         },
+        "classification_data": classification_data,
+        "extraction": {"text": parsed.text, "fields": fields, "job_id": parsed.job_id, "method": "reducto"},
+        "routing_error": routing_error,
+    }
+
+
+async def ingest_accounting_document_stream(
+    session: AsyncSession,
+    *,
+    restaurant_id: int,
+    upload: UploadFile,
+    source: str = "accounting",
+) -> AsyncGenerator[dict, None]:
+    """Streaming version of ingest_accounting_document that yields progress events."""
+
+    async def emit(step: str, status: str, **details):
+        yield {"step": step, "status": status, **details}
+
+    trace_context = await trace_service.start_chat_turn(
+        session, f"Document upload: {upload.filename}", channel="document_upload",
+    )
+
+    async def span(name: str, input_data: str):
+        return await trace_service.start_llm_span(
+            session, trace_context, name=name, message=input_data,
+            model="pipeline", provider="chefvision",
+        )
+
+    # Step 1: Read file
+    started = time.perf_counter()
+    yield {"step": "read", "status": "running", "filename": upload.filename}
+    content = await upload.read()
+    read_ms = int((time.perf_counter() - started) * 1000)
+    yield {"step": "read", "status": "done", "filename": upload.filename, "size_bytes": len(content), "duration_ms": read_ms}
+
+    # Step 2: Parse with Reducto
+    started = time.perf_counter()
+    yield {"step": "parse", "status": "running", "message": "Processing…"}
+    parse_span = await span("Document processing", f"filename={upload.filename} size={len(content)}")
+    try:
+        parsed = await parse_document_async(content, filename=upload.filename, content_type=upload.content_type)
+        parse_ms = int((time.perf_counter() - started) * 1000)
+        text_length = len(parsed.text)
+        await trace_service.finish_llm_span(
+            session, parse_span, output_text=f"Extracted {text_length} chars",
+            usage={"prompt_tokens": len(content) // 4, "completion_tokens": text_length // 4, "total_tokens": (len(content) + text_length) // 4},
+        )
+        yield {"step": "parse", "status": "done", "text_length": text_length, "duration_ms": parse_ms, "message": f"Extracted {text_length} characters"}
+    except Exception as exc:
+        await trace_service.fail_llm_span(session, parse_span, error=exc)
+        yield {"step": "parse", "status": "error", "message": str(exc)}
+        return
+
+    # Step 3: Classify with SubQ
+    started = time.perf_counter()
+    yield {"step": "classify", "status": "running", "message": "Classifying document type…"}
+    classify_span = await span("SubQ classify", f"filename={upload.filename} text_length={text_length}")
+    try:
+        classification_label, classification_confidence, classification_data = await _classification(upload, content, parsed.text)
+        classify_ms = int((time.perf_counter() - started) * 1000)
+        await trace_service.finish_llm_span(
+            session, classify_span, output_text=f"{classification_label} ({classification_confidence:.0%})",
+            usage=classification_data.get("answers", {}).get("destination", {}),
+        )
+        yield {"step": "classify", "status": "done", "classification": classification_label, "confidence": float(classification_confidence or 0), "duration_ms": classify_ms, "message": f"Classified as {classification_label}"}
+    except Exception as exc:
+        await trace_service.fail_llm_span(session, classify_span, error=exc)
+        yield {"step": "classify", "status": "error", "message": str(exc)}
+        return
+
+    # Step 4: Extract fields
+    started = time.perf_counter()
+    yield {"step": "extract", "status": "running", "message": "Extracting invoice fields…"}
+    fields = extract_accounting_fields(parsed.text)
+    extract_ms = int((time.perf_counter() - started) * 1000)
+    line_count = len(fields.get("lines", []))
+    yield {"step": "extract", "status": "done", "line_count": line_count, "duration_ms": extract_ms, "message": f"Found {line_count} lines, invoice #{fields.get('invoice_number') or '—'}"}
+
+    # Step 5: Route and save
+    started = time.perf_counter()
+    destination = _extracted_accounting_type(parsed.text, classification_label)
+    yield {"step": "route", "status": "running", "destination": destination, "message": f"Saving as {destination}…"}
+    route_span = await span(f"Route {destination}", f"destination={destination} lines={line_count}")
+    target_table = "invoices" if destination == "invoice" else "purchase_orders" if destination == "purchase_order" else None
+    target_id = None
+    routing_error = None
+    try:
+        if destination == "invoice":
+            invoice = await _save_invoice(session, restaurant_id, fields)
+            target_id = invoice["id"]
+        elif destination == "purchase_order":
+            order = await _save_purchase_order(session, restaurant_id, fields)
+            target_id = order["purchase_order"]["id"]
+        route_ms = int((time.perf_counter() - started) * 1000)
+        await trace_service.finish_llm_span(
+            session, route_span, output_text=f"Saved to {target_table}#{target_id}" if target_id else "Stored as-is",
+        )
+        yield {"step": "route", "status": "done", "target_table": target_table, "target_id": target_id, "duration_ms": route_ms, "message": f"Saved to {target_table}#{target_id}" if target_id else "Stored as-is"}
+    except HTTPException as exc:
+        routing_error = exc.detail
+        target_table = None
+        await trace_service.fail_llm_span(session, route_span, error=exc)
+        yield {"step": "route", "status": "error", "message": str(exc.detail)}
+
+    # Step 6: Store document record
+    document = UploadedDocument(
+        restaurant_id=restaurant_id, source=source, filename=upload.filename or parsed.filename,
+        content_type=upload.content_type or parsed.content_type, size_bytes=parsed.size_bytes,
+        classification=destination, classification_confidence=classification_confidence,
+        classification_data=classification_data, extraction_method="reducto",
+        extraction_data=parsed.result | {"text": parsed.text, "fields": fields},
+        target_table=target_table, target_id=target_id,
+    )
+    session.add(document)
+    await session.commit()
+
+    await trace_service.finish_chat_turn(session, trace_context, reply=f"Uploaded {upload.filename} → {destination}")
+
+    yield {
+        "step": "done", "status": "done",
+        "id": document.id, "filename": document.filename, "content_type": document.content_type,
+        "size_bytes": document.size_bytes, "classification": destination,
+        "classification_confidence": float(classification_confidence or 0),
+        "target_table": target_table, "target_id": target_id,
         "classification_data": classification_data,
         "extraction": {"text": parsed.text, "fields": fields, "job_id": parsed.job_id, "method": "reducto"},
         "routing_error": routing_error,

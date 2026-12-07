@@ -213,6 +213,16 @@ async def execute_tool(
     if spec is None:
         raise ValueError(f"Unknown AI tool: {tool_name}")
 
+    required_parameters = spec["definition"]["parameters"].get("required", [])
+    missing_parameters = [
+        parameter_name
+        for parameter_name in required_parameters
+        if parameter_name not in arguments or arguments[parameter_name] is None
+    ]
+    if missing_parameters:
+        names = ", ".join(missing_parameters)
+        raise ValueError(f"Missing required parameters: {names}")
+
     path = spec["path"]
     method = spec.get("method", "GET")
     allowed_parameters = spec["definition"]["parameters"].get("properties", {})

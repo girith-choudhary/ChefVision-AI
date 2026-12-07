@@ -13,9 +13,20 @@ from sqlalchemy import (
     Text,
     func,
 )
+from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
+
+
+ITEM_TRANSACTION_TYPES = (
+    "purchase",
+    "sale_usage",
+    "waste",
+    "count_adjustment",
+    "return",
+    "correction",
+)
 
 
 class Restaurant(Base):
@@ -41,11 +52,18 @@ class ItemStock(Base):
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=0)
     par_quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=0)
+    par_unit: Mapped[str] = mapped_column(String(24), default="")
+    location: Mapped[str] = mapped_column(String(60), default="Main kitchen")
+    conversion: Mapped[str] = mapped_column(String(60), default="")
+    desired_level: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=0)
+    opening_quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=0)
+    yield_factor: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=1)
 
 
 class Supplier(Base):
     __tablename__ = "suppliers"
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"))
     name: Mapped[str]
     email: Mapped[str | None]
     phone: Mapped[str | None]
@@ -64,6 +82,18 @@ class SupplierContract(Base):
     end_date: Mapped[date | None]
     payment_terms: Mapped[str | None]
     status: Mapped[str] = mapped_column(default="active")
+
+
+class SupplierContractItem(Base):
+    __tablename__ = "supplier_contract_items"
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    supplier_contract_id: Mapped[int] = mapped_column(ForeignKey("supplier_contracts.id"))
+    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
+    agreed_unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    vendor_sku: Mapped[str | None]
+    vendor_name: Mapped[str | None]
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
 
 
 class PurchaseOrder(Base):
@@ -131,6 +161,7 @@ class ItemCost(Base):
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"))
     invoice_item_id: Mapped[int | None] = mapped_column(ForeignKey("invoice_items.id"), unique=True)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    source: Mapped[str] = mapped_column(String(80), default="")
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -140,10 +171,17 @@ class ItemTransaction(Base):
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"))
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
-    transaction_type: Mapped[str]
+    transaction_type: Mapped[str] = mapped_column(
+        ENUM(*ITEM_TRANSACTION_TYPES, name="item_transaction_type", create_type=False)
+    )
     quantity_delta: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     reason: Mapped[str | None]
     invoice_item_id: Mapped[int | None] = mapped_column(ForeignKey("invoice_items.id"))
+    inventory_count_id: Mapped[int | None]
+    customer_receipt_item_id: Mapped[int | None]
+    menu_item_id: Mapped[int | None]
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=0)
+    reference: Mapped[str] = mapped_column(String(120), default="")
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -175,25 +213,13 @@ class Timesheet(Base):
     notes: Mapped[str | None]
 
 
-class InvoiceDocument(Base):
-    __tablename__ = "invoice_documents"
-    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
-    invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id"))
-    source_channel: Mapped[str] = mapped_column(String(40), default="upload")
-    filename: Mapped[str]
-    content_type: Mapped[str | None]
-    size_bytes: Mapped[int] = mapped_column(default=0)
-    extraction_method: Mapped[str] = mapped_column(String(40), default="text")
-    extracted_data: Mapped[dict] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-
 class UploadedDocument(Base):
     __tablename__ = "uploaded_documents"
 
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
     restaurant_id: Mapped[int | None] = mapped_column(ForeignKey("restaurants.id"))
     source: Mapped[str] = mapped_column(String(40), default="accounting")
+    source_channel: Mapped[str] = mapped_column(String(40), default="upload")
     filename: Mapped[str]
     content_type: Mapped[str | None]
     size_bytes: Mapped[int] = mapped_column(default=0)
@@ -220,17 +246,6 @@ class AccountingExport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class ItemVendorMapping(Base):
-    __tablename__ = "item_vendor_mappings"
-    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
-    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"))
-    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
-    supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"))
-    vendor_sku: Mapped[str | None]
-    vendor_name: Mapped[str | None]
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
-
-
 class AccountingCategory(Base):
     __tablename__ = "accounting_categories"
     id: Mapped[int] = mapped_column(Identity(), primary_key=True)
@@ -238,14 +253,6 @@ class AccountingCategory(Base):
     name: Mapped[str] = mapped_column(String(80))
     item_category: Mapped[str | None] = mapped_column(String(80))
     notes: Mapped[str | None] = mapped_column(Text)
-
-
-class AccountingItemLocation(Base):
-    __tablename__ = "accounting_item_locations"
-    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
-    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"))
-    item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
-    storage_location: Mapped[str] = mapped_column(String(120), default="Unassigned")
 
 
 class BillPayment(Base):

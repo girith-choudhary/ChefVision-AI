@@ -522,8 +522,12 @@ async def get_dish_performance(session: AsyncSession, restaurant_id: int, start:
                 "revenue_share": revenue / total_revenue if total_revenue else 0,
             }
         )
-    avg_margin = sum(row["contribution_margin"] for row in active) / len(active) if active else 0
-    avg_popularity = total_sold / len(active) if active else 0
+    sold_performance = [row for row in performance if row["quantity_sold"] > 0]
+    avg_margin = (
+        sum(row["contribution_margin"] for row in sold_performance) / len(sold_performance)
+        if sold_performance else 0
+    )
+    avg_popularity = total_sold / len(sold_performance) if sold_performance else 0
     for row in performance:
         high_popularity = row["quantity_sold"] >= avg_popularity
         high_margin = row["contribution_margin"] >= avg_margin
