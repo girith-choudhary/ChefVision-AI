@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { CheckCircle, Circle, Loader2, XCircle } from "lucide-react";
 import { Check, FileUp, Send } from "lucide-react";
 import {
   AccountingButton,
@@ -13,7 +14,8 @@ import {
   Progress,
   StatusChip,
 } from "./AccountingWorkspace";
-import { accountingSuppliers, invoices, supplierItems, type Invoice, type Supplier } from "./data";
+import { type Invoice, type Supplier } from "./data";
+import { useAccountingData } from "./useAccountingData";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -28,49 +30,43 @@ type UploadedDocumentResult = {
   routing_error: string | null;
 };
 
+type PipelineStep = {
+  step: string;
+  status: "running" | "done" | "error";
+  message?: string;
+  filename?: string;
+  size_bytes?: number;
+  text_length?: number;
+  classification?: string;
+  confidence?: number;
+  line_count?: number;
+  target_table?: string | null;
+  target_id?: number | null;
+  duration_ms?: number;
+  routing_error?: string | null;
+};
+
+const PIPELINE_STEPS = [
+  { key: "read", label: "Reading file" },
+  { key: "parse", label: "Processing" },
+  { key: "classify", label: "Classifying document" },
+  { key: "extract", label: "Extracting fields" },
+  { key: "route", label: "Saving record" },
+] as const;
+
 export default function InvoicesPage() {
+  const { invoices: apiInvoices, suppliers: apiSuppliers, loading: dataLoading, error: dataError } = useAccountingData();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
+  const invoices = apiInvoices;
+  const accountingSuppliers = apiSuppliers;
   const [uploading, setUploading] = useState(false);
+  const [pipelineSteps, setPipelineSteps] = useState<PipelineStep[]>([]);
   const [uploadResult, setUploadResult] = useState<UploadedDocumentResult | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const selected = invoices.find((invoice) => invoice.id === selectedId) ?? null;
   const selectedSupplier = accountingSuppliers.find((supplier) => supplier.id === selectedSupplierId) ?? null;
-
-  type Concern = { title: string; detail: string; onClick: () => void };
-  const concerns: Concern[] = useMemo(() => {
-    const items: Concern[] = [];
-    for (const invoice of invoices) {
-      const issues = invoice.lines.filter(
-        (line) => !line.ingredient || line.confidence < 90 || line.unitPrice > line.previousUnitPrice,
-      );
-      if (invoice.status === "Needs review" && issues.length > 0) {
-        const highlights = issues.slice(0, 2).map((line) => {
-          if (!line.ingredient) return `${line.supplierItem} unmatched`;
-          if (line.confidence < 90) return `${line.ingredient} ${line.confidence}% match`;
-          return `${line.supplierItem} up ${money(line.unitPrice - line.previousUnitPrice, 2)}`;
-        });
-        items.push({
-          title: `${invoice.number} needs review`,
-          detail: highlights.join(" · ") + (issues.length > 2 ? ` · +${issues.length - 2} more` : ""),
-          onClick: () => setSelectedId(invoice.id),
-        });
-      }
-    }
-    for (const item of supplierItems) {
-      for (const supplier of item.suppliers) {
-        if (supplier.change > 0) {
-          items.push({
-            title: `${item.ingredient} up ${supplier.change.toFixed(1)}%`,
-            detail: `${supplier.name} · ${money(supplier.unitPrice, 2)} / ${item.unit}`,
-            onClick: () => setSelectedSupplierId(accountingSuppliers.find((s) => s.name === supplier.name)?.id ?? null),
-          });
-        }
-      }
-    }
-    return items;
-  }, [setSelectedId, setSelectedSupplierId]);
 
   const uploadDocument = async (file: File) => {
     setUploading(true);
@@ -80,10 +76,44 @@ export default function InvoicesPage() {
       const body = new FormData();
       body.append("restaurant_id", "1");
       body.append("file", file, file.name);
-      const response = await fetch(`${API_URL}/accounting/documents/upload`, { method: "POST", body });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(typeof payload.detail === "string" ? payload.detail : `Upload failed with status ${response.status}`);
-      setUploadResult(payload as UploadedDocumentResult);
+      setPipelineSteps([]);
+      const response = await fetch(`${API_URL}/accounting/documents/upload/stream`, { method: "POST", body });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(typeof payload?.detail === "string" ? payload.detail : `Upload failed with status ${response.status}`);
+      }
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("Streaming not supported");
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        while (buffer.includes("\n\n")) {
+          const chunk = buffer.slice(0, buffer.indexOf("\n\n"));
+          buffer = buffer.slice(buffer.indexOf("\n\n") + 2);
+          if (!chunk.startsWith("data: ")) continue;
+          const data = chunk.slice(6).trim();
+          if (data === "[DONE]") break;
+          try {
+            const event = JSON.parse(data) as PipelineStep;
+            if (event.step === "done") {
+              setUploadResult(event as unknown as UploadedDocumentResult);
+            } else {
+              setPipelineSteps((prev) => {
+                const existing = prev.findIndex((s) => s.step === event.step);
+                if (existing >= 0) {
+                  const next = [...prev];
+                  next[existing] = event;
+                  return next;
+                }
+                return [...prev, event];
+              });
+            }
+          } catch { /* skip malformed SSE */ }
+        }
+      }
     } catch (error) {
       setUploadError(error instanceof Error ? error.message : "Document upload failed.");
     } finally {
@@ -128,7 +158,25 @@ export default function InvoicesPage() {
             : uploadResult ? "border-emerald-100 bg-emerald-50 text-emerald-700"
             : "border-slate-100 bg-white text-slate-600"
         }`}>
-          {uploading ? "Parsing document with Reducto…" : uploadError ?? (
+          {uploading && pipelineSteps.length > 0 ? (
+            <div className="space-y-1.5">
+              {PIPELINE_STEPS.map(({ key, label }) => {
+                const step = pipelineSteps.find((s) => s.step === key);
+                const status = step?.status;
+                return (
+                  <div key={key} className="flex items-center gap-2">
+                    {status === "done" ? <CheckCircle className="size-3.5 text-emerald-600" />
+                      : status === "error" ? <XCircle className="size-3.5 text-rose-600" />
+                      : status === "running" ? <Loader2 className="size-3.5 animate-spin text-sky-600" />
+                      : <Circle className="size-3.5 text-slate-300" />}
+                    <span className={status === "running" ? "text-slate-900 font-medium" : status === "done" ? "text-slate-700" : "text-slate-400"}>{label}</span>
+                    {step?.message ? <span className="text-xs text-slate-500">{step.message}</span> : null}
+                    {step?.duration_ms ? <span className="ml-auto text-xs tabular-nums text-slate-400">{step.duration_ms}ms</span> : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : uploading ? "Uploading document…" : uploadError ?? (
             <span>
               {uploadResult?.filename} classified as {uploadResult?.classification}
               {uploadResult?.target_table ? ` · stored in ${uploadResult.target_table}` : " · stored as-is"}
@@ -138,25 +186,7 @@ export default function InvoicesPage() {
         </div>
       ) : null}
 
-      <Panel title="To do" contentClassName="p-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {concerns.map((concern) => (
-            <button
-              key={concern.title}
-              type="button"
-              onClick={concern.onClick}
-              className="rounded-xl border border-slate-100 p-3 text-left transition-colors hover:bg-slate-50"
-            >
-              <p className="text-sm font-medium text-slate-900">{concern.title}</p>
-              <p className="mt-1 text-xs text-slate-500">{concern.detail}</p>
-            </button>
-          ))}
-          {concerns.length === 0 ? (
-            <p className="text-sm text-slate-500 sm:col-span-2">Nothing needs attention.</p>
-          ) : null}
-        </div>
-      </Panel>
-
+      {selected || selectedSupplier ? null : (
       <Panel title="Invoice register" contentClassName="overflow-x-auto">
         <table className="w-full min-w-[860px] table-fixed text-sm">
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
@@ -172,8 +202,8 @@ export default function InvoicesPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {invoices.map((invoice) => (
-              <tr key={invoice.id} onClick={() => setSelectedId(invoice.id)} className="cursor-pointer transition-colors hover:bg-slate-50">
+            {invoices.map((invoice, index) => (
+              <tr key={invoice.id ?? invoice.number ?? `inv-${index}`} onClick={() => setSelectedId(invoice.id)} className="cursor-pointer transition-colors hover:bg-slate-50">
                 <td className="py-2.5 pl-4 pr-3 font-medium text-slate-900">{invoice.number}</td>
                 <td className="py-2.5 pr-3 text-slate-500">
                   <button
@@ -199,18 +229,19 @@ export default function InvoicesPage() {
           </tbody>
         </table>
       </Panel>
+      )}
 
       {selected ? <InvoiceDetail invoice={selected} onClose={() => setSelectedId(null)} /> : null}
-      {selectedSupplier ? <SupplierDetail supplier={selectedSupplier} onClose={() => setSelectedSupplierId(null)} /> : null}
+  {selectedSupplier ? <SupplierDetail supplier={selectedSupplier} invoices={invoices} onClose={() => setSelectedSupplierId(null)} /> : null}
     </div>
   );
 }
 
-function SupplierDetail({ supplier, onClose }: { supplier: Supplier; onClose: () => void }) {
+function SupplierDetail({ supplier, invoices, onClose }: { supplier: Supplier; invoices: Invoice[]; onClose: () => void }) {
   const supplierInvoices = invoices.filter((invoice) => invoice.supplier === supplier.name);
 
   return (
-    <div className="relative">
+    <div>
       <DetailShell label={`Supplier ${supplier.name}`} onClose={onClose}>
         <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -255,7 +286,7 @@ function SupplierDetail({ supplier, onClose }: { supplier: Supplier; onClose: ()
 
 function InvoiceDetail({ invoice, onClose }: { invoice: Invoice; onClose: () => void }) {
   return (
-    <div className="relative">
+    <div>
       <DetailShell label={`Invoice ${invoice.number}`} onClose={onClose}>
         <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
           <div>

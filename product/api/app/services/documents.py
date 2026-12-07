@@ -9,6 +9,7 @@ from fastapi import HTTPException, UploadFile, status
 from pydantic import BaseModel
 
 from app.core.config import settings
+from app.services.llm.decision.service import error_message
 
 
 MAX_IMAGE_BYTES = 4 * 1024 * 1024

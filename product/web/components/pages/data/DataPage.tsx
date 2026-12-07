@@ -58,6 +58,10 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function formatExtractionMethod(method: string): string {
+  return method === "reducto" ? "processing" : method;
+}
+
 function UploadedFilesPanel({ documents, selectedId, onSelect }: {
   documents: UploadedDocument[];
   selectedId: number | null;
@@ -92,7 +96,7 @@ function UploadedFilesPanel({ documents, selectedId, onSelect }: {
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-slate-900">{document.filename}</span>
                   <span className="block truncate text-[11px] text-slate-500">
-                    {document.classification} · {formatBytes(document.size_bytes)} · {document.extraction_method}
+                    {document.classification} · {formatBytes(document.size_bytes)} · {formatExtractionMethod(document.extraction_method)}
                   </span>
                 </span>
                 {document.target_table ? (

@@ -4,21 +4,6 @@ from typing import Any
 from sqlalchemy import ColumnExpressionArgument, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.services.inventory.models import InventoryItem
-
-
-async def list_items(session: AsyncSession) -> list[InventoryItem]:
-    result = await session.execute(select(InventoryItem).order_by(InventoryItem.name))
-    return list(result.scalars())
-
-
-async def add_item(session: AsyncSession, item: InventoryItem) -> InventoryItem:
-    session.add(item)
-    await session.commit()
-    await session.refresh(item)
-    return item
-
-
 async def query(
     session: AsyncSession,
     model: type[Any],

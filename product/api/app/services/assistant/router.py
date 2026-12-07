@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, WebSocket
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +8,7 @@ from app.services.accounting.document_ingestion import ingest_accounting_documen
 from app.services.assistant.ai_tool import ai_tool
 from app.services.assistant import tools
 from app.services.assistant.tool_registry import register_router
+from app.services.assistant.voice import voice_session
 
 router = APIRouter(tags=["assistant"])
 
@@ -42,7 +43,7 @@ async def chat_stream(
 
 
 @router.post("/upload")
-@ai_tool(description="Upload a restaurant image, file, or document for classification and Reducto extraction", name="upload_document")
+@ai_tool(description="Upload a restaurant image, file, or document for classification and processing", name="upload_document")
 async def upload_document(
     restaurant_id: int = Form(...),
     file: UploadFile = File(...),
@@ -54,6 +55,14 @@ async def upload_document(
         upload=file,
         source="assistant",
     )
+
+
+@router.websocket("/voice")
+async def voice(
+    websocket: WebSocket,
+    session: AsyncSession = Depends(get_session),
+):
+    await voice_session(websocket, session, websocket.app)
 
 
 register_router(router)

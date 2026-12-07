@@ -1,5 +1,13 @@
-ALTER TABLE inventory_items
-    ADD COLUMN IF NOT EXISTS restaurant_id BIGINT;
+-- This migration only applies to databases created before the legacy
+-- inventory model was removed by 010.
+DO $$
+BEGIN
+    IF to_regclass('public.inventory_items') IS NULL THEN
+        RETURN;
+    END IF;
+
+    ALTER TABLE inventory_items
+        ADD COLUMN IF NOT EXISTS restaurant_id BIGINT;
 
 UPDATE inventory_items
 SET restaurant_id = COALESCE(
@@ -35,3 +43,5 @@ ALTER TABLE inventory_items
 
 CREATE INDEX IF NOT EXISTS idx_inventory_items_restaurant
     ON inventory_items(restaurant_id);
+END
+$$;

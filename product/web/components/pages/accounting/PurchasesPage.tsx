@@ -293,7 +293,7 @@ export default function PurchasesPage() {
 
 function OrderDetail({ order, onClose, onSend }: { order: PurchaseOrder; onClose: () => void; onSend: () => void }) {
   return (
-    <div className="relative">
+    <div>
       <DetailShell label={`Purchase order ${order.number}`} onClose={onClose}>
         <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
           <div>

@@ -14,7 +14,6 @@ from app.services.accounting.schemas import InvoiceLineCreate
 from app.services.accounting.models import (
     AccountingExport,
     Invoice,
-    InvoiceDocument,
     InvoiceItem,
     Item,
     ItemCost,
@@ -110,14 +109,19 @@ async def upload_invoice(session: AsyncSession, payload, upload, source_channel:
         else:
             extracted["extraction_complete"] = False
     result = await create_invoice(session, payload)
-    document = InvoiceDocument(
-        invoice_id=result["invoice"]["id"],
+    document = UploadedDocument(
+        restaurant_id=payload.restaurant_id,
+        target_table="invoices",
+        target_id=result["invoice"]["id"],
         source_channel=source_channel,
         filename=filename,
         content_type=content_type,
         size_bytes=size_bytes,
+        classification="invoice",
+        classification_confidence=Decimal("1.0000"),
+        classification_data={"source": source_channel},
         extraction_method="structured_text" if extracted.get("complete") else "manual_supplement",
-        extracted_data=extracted,
+        extraction_data=extracted,
     )
     session.add(document)
     await session.commit()

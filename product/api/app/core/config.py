@@ -1,4 +1,9 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings
+
+
+API_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -12,10 +17,19 @@ class Settings(BaseSettings):
     subq_decision_model: str = "subq-snap-1.3"
     reducto_api_key: str = ""
     reducto_model: str = "r-1"
+    deepgram_api_key: str = ""
+    deepgram_stt_model: str = "nova-3"
+    deepgram_stt_language: str = "en"
+    deepgram_tts_model: str = "flux-haley-en"
+    voice_input_sample_rate: int = 16_000
+    voice_output_sample_rate: int = 24_000
     document_classification_text_limit: int = 120_000
     cors_origins: list[str] = ["*"]
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+    model_config = {
+        "env_file": API_ROOT / ".env",
+        "env_file_encoding": "utf-8",
+    }
 
 
 settings = Settings()

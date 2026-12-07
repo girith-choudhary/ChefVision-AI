@@ -5,14 +5,13 @@ from sqlalchemy.sql import func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
+from app.services.accounting.models import Employee, Restaurant
 
 
-class Restaurant(Base):
-    __tablename__ = "restaurants"
-    __table_args__ = {"extend_existing": True}
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(160))
+__all__ = [
+    "Employee",
+    "Restaurant",
+]
 
 
 class RestaurantTiming(Base):
@@ -38,18 +37,6 @@ class Shift(Base):
     ends_next_day: Mapped[bool] = mapped_column(default=False)
     label: Mapped[str | None] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(String(24), default="scheduled")
-
-
-class Employee(Base):
-    __tablename__ = "employees"
-    __table_args__ = {"extend_existing": True}
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"))
-    employee_number: Mapped[str] = mapped_column(String(40))
-    name: Mapped[str] = mapped_column(String(180))
-    role: Mapped[str] = mapped_column(String(80))
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class EmployeeSchedule(Base):

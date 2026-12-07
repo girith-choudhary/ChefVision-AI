@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.restaurant_context import get_current_restaurant_id
 from app.services.inventory import service
 from app.services.assistant.ai_tool import ai_tool
 
@@ -53,8 +54,12 @@ router = InventoryRouter(tags=["inventory"])
     description="Read current stock quantities, par levels, units, and below-par state",
     name="get_stock_items",
 )
-async def get_stock_items(below_par: bool = False, session: AsyncSession = Depends(get_session)):
-    return await service.get_stock_items(session, below_par_only=below_par)
+async def get_stock_items(
+    below_par: bool = False,
+    session: AsyncSession = Depends(get_session),
+    restaurant_id: int = Depends(get_current_restaurant_id),
+):
+    return await service.get_stock_items(session, restaurant_id, below_par_only=below_par)
 
 
 @router.post("/stock-items", status_code=201)
@@ -157,8 +162,11 @@ async def get_usage_report(period_start: str, period_end: str, session: AsyncSes
 
 @router.get("/reorder-suggestions")
 @ai_tool(description="Read suggested ordering based on par and desired stock levels", name="get_reorder_suggestions")
-async def get_reorder_suggestions(session: AsyncSession = Depends(get_session)):
-    return await service.get_reorder_suggestions(session)
+async def get_reorder_suggestions(
+    session: AsyncSession = Depends(get_session),
+    restaurant_id: int = Depends(get_current_restaurant_id),
+):
+    return await service.get_reorder_suggestions(session, restaurant_id)
 
 
 @router.get("/analysis")

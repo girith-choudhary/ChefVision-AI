@@ -2,9 +2,12 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
+import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.accounting.models import Item, ItemCost, ItemStock, ItemTransaction
 from app.services.inventory import repo
 from app.services.inventory.models import (
     ChecklistResult,
@@ -17,12 +20,9 @@ from app.services.inventory.models import (
     EquipmentMaintenanceSchedule,
     EquipmentTemperatureLog,
     EquipmentWorkOrder,
-    InventoryItem,
-    StockCount,
-    StockCountLine,
-    StockTransaction,
+    InventoryCount,
+    InventoryCountLine,
 )
-from app.services.inventory.repo import add_item, list_items
 
 SEED = [
     {"name": "Chicken Breast", "category": "Protein", "location": "Walk-in cooler", "quantity": 12, "unit": "lb", "conversion": "1 case = 40 lb", "unit_cost": 6.2, "cost_source": "INV-8841", "par_level": 40, "par_unit": "lb"},
@@ -33,41 +33,200 @@ SEED = [
 ]
 
 
-async def get_stock_items(session: AsyncSession, below_par_only: bool = False) -> list[InventoryItem]:
-    items = await list_items(session)
+async def _latest_costs(session: AsyncSession) -> dict[tuple[int, int], ItemCost]:
+    rows = (
+        await session.scalars(
+            select(ItemCost).order_by(ItemCost.effective_at.desc(), ItemCost.id.desc())
+        )
+    ).all()
+    costs: dict[tuple[int, int], ItemCost] = {}
+    for row in rows:
+        costs.setdefault((row.restaurant_id, row.item_id), row)
+    return costs
+
+
+async def _get_stock_item(
+    session: AsyncSession,
+    item_id: int,
+    restaurant_id: int | None = None,
+) -> tuple[ItemStock, Item, ItemCost | None]:
+    query = (
+        select(ItemStock, Item)
+        .join(Item, Item.id == ItemStock.item_id)
+        .where(Item.id == item_id)
+    )
+    if restaurant_id is not None:
+        query = query.where(ItemStock.restaurant_id == restaurant_id)
+    row = (await session.execute(query)).first()
+    if row is None:
+        raise KeyError("Inventory item")
+    stock, item = row
+    cost = await session.scalar(
+        select(ItemCost)
+        .where(
+            ItemCost.restaurant_id == stock.restaurant_id,
+            ItemCost.item_id == item.id,
+        )
+        .order_by(ItemCost.effective_at.desc(), ItemCost.id.desc())
+        .limit(1)
+    )
+    return stock, item, cost
+
+
+async def _item_dict_from_row(
+    stock: ItemStock,
+    item: Item,
+    cost: ItemCost | None,
+) -> dict[str, Any]:
+    quantity = float(stock.quantity)
+    par_level = float(stock.par_quantity)
+    unit_cost = float(cost.unit_cost) if cost else 0.0
+    return {
+        "id": item.id,
+        "stock_id": stock.id,
+        "name": item.name,
+        "category": item.category,
+        "location": stock.location,
+        "quantity": quantity,
+        "unit": item.base_unit,
+        "conversion": stock.conversion,
+        "unit_cost": unit_cost,
+        "cost_source": cost.source if cost else "",
+        "par_level": par_level,
+        "par_unit": stock.par_unit,
+        "desired_level": float(stock.desired_level),
+        "opening_quantity": float(stock.opening_quantity),
+        "yield_factor": float(stock.yield_factor),
+        "active": item.active,
+        "restaurant_id": stock.restaurant_id,
+        "stock_value": quantity * unit_cost,
+        "below_par": bool(par_level and quantity < par_level),
+    }
+
+
+async def _item_dict(session: AsyncSession, item_id: int) -> dict[str, Any]:
+    stock, item, cost = await _get_stock_item(session, item_id)
+    return await _item_dict_from_row(stock, item, cost)
+
+
+async def list_items(session: AsyncSession, restaurant_id: int | None = None) -> list[dict[str, Any]]:
+    query = (
+        select(ItemStock, Item)
+        .join(Item, Item.id == ItemStock.item_id)
+        .order_by(Item.name)
+    )
+    if restaurant_id is not None:
+        query = query.where(ItemStock.restaurant_id == restaurant_id)
+    rows = (
+        await session.execute(
+            query
+        )
+    ).all()
+    costs = await _latest_costs(session)
+    return [
+        await _item_dict_from_row(stock, item, costs.get((stock.restaurant_id, item.id)))
+        for stock, item in rows
+    ]
+
+
+async def get_stock_items(
+    session: AsyncSession,
+    restaurant_id: int,
+    below_par_only: bool = False,
+) -> list[dict[str, Any]]:
+    items = await list_items(session, restaurant_id)
     if below_par_only:
-        items = [item for item in items if item.quantity < item.par_level]
-    return sorted(items, key=lambda item: (item.quantity / item.par_level) if item.par_level else 0)
+        items = [item for item in items if item["quantity"] < item["par_level"]]
+    return sorted(items, key=lambda item: (item["quantity"] / item["par_level"]) if item["par_level"] else 0)
 
 
 async def create_stock_item(session: AsyncSession, data: dict) -> dict[str, Any]:
-    item = await add_item(session, InventoryItem(**data))
-    return await serialize(session, item)
+    restaurant_id = data.get("restaurant_id", 1)
+    item = await session.scalar(select(Item).where(Item.name == data["name"]))
+    if item is None:
+        item = Item(
+            name=data["name"],
+            category=data.get("category", "Uncategorized"),
+            base_unit=data.get("unit", "ea"),
+            active=True,
+        )
+        session.add(item)
+        await session.flush()
+    elif not item.active:
+        item.active = True
+
+    session.add(ItemStock(
+        restaurant_id=restaurant_id,
+        item_id=item.id,
+        quantity=data.get("quantity", 0),
+        par_quantity=data.get("par_level", 0),
+        par_unit=data.get("par_unit", ""),
+        location=data.get("location", "Main kitchen"),
+        conversion=data.get("conversion", ""),
+        desired_level=data.get("desired_level", 0),
+        opening_quantity=data.get("opening_quantity", data.get("quantity", 0)),
+        yield_factor=data.get("yield_factor", 1),
+    ))
+    if float(data.get("unit_cost", 0)) > 0:
+        session.add(ItemCost(
+            restaurant_id=restaurant_id,
+            item_id=item.id,
+            unit_cost=data["unit_cost"],
+            source=data.get("cost_source", ""),
+        ))
+    await session.commit()
+    return await _item_dict(session, item.id)
 
 
 async def update_stock_item(session: AsyncSession, item_id: int, changes: dict[str, Any]) -> dict[str, Any]:
-    item = await repo.require(session, InventoryItem, item_id, "Inventory item")
+    stock, item, _ = await _get_stock_item(session, item_id)
     allowed = {
         "name", "category", "location", "unit", "conversion", "unit_cost", "cost_source",
         "par_level", "par_unit", "desired_level", "opening_quantity", "yield_factor", "active",
     }
     for key, value in changes.items():
         if key in allowed:
-            setattr(item, key, value)
+            if key == "name":
+                item.name = value
+            elif key == "category":
+                item.category = value
+            elif key == "unit":
+                item.base_unit = value
+            elif key == "active":
+                item.active = value
+            elif key == "par_level":
+                stock.par_quantity = value
+            elif key == "unit_cost":
+                session.add(ItemCost(
+                    restaurant_id=stock.restaurant_id,
+                    item_id=item.id,
+                    unit_cost=value,
+                    source=changes.get("cost_source", ""),
+                ))
+            else:
+                setattr(stock, key, value)
     await session.commit()
-    await session.refresh(item)
-    return await serialize(session, item)
+    return await _item_dict(session, item.id)
 
 
 async def create_count_sheet(session: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
     lines = data.pop("lines", [])
-    count = await repo.add(session, StockCount(**data, status="draft"))
+    count = InventoryCount(
+        restaurant_id=data["restaurant_id"],
+        count_number=f"SHEET-{datetime.now(timezone.utc).timestamp():.0f}-{uuid.uuid4().hex[:8]}",
+        status="draft",
+        sheet_name=data["sheet_name"],
+        created_by=data.get("created_by", ""),
+        notes=data.get("notes", ""),
+    )
+    session.add(count)
+    await session.flush()
     for line_data in lines:
-        item = await repo.require(session, InventoryItem, line_data["inventory_item_id"], "Inventory item")
-        line = StockCountLine(
-            stock_count_id=count.id,
-            inventory_item_id=item.id,
-            expected_quantity=item.quantity,
+        stock, _, _ = await _get_stock_item(session, line_data["inventory_item_id"])
+        line = InventoryCountLine(
+            inventory_count_id=count.id,
+            item_id=stock.item_id,
+            system_quantity=stock.quantity,
             counted_quantity=line_data.get("counted_quantity"),
         )
         session.add(line)
@@ -76,32 +235,45 @@ async def create_count_sheet(session: AsyncSession, data: dict[str, Any]) -> dic
 
 
 async def submit_count_sheet(session: AsyncSession, count_id: int, data: dict[str, Any]) -> dict[str, Any]:
-    count = await repo.require(session, StockCount, count_id, "Stock count")
+    count = await session.get(InventoryCount, count_id)
+    if count is None:
+        raise KeyError("Stock count")
     if count.status != "draft":
         raise ValueError("Count sheet has already been submitted")
 
     submitted = {line["inventory_item_id"]: line for line in data.get("lines", [])}
-    existing_lines = await repo.query(session, StockCountLine, conditions=[StockCountLine.stock_count_id == count_id])
+    existing_lines = (
+        await session.scalars(
+            select(InventoryCountLine).where(InventoryCountLine.inventory_count_id == count_id)
+        )
+    ).all()
     counted_at = _aware(data.get("counted_at") or datetime.now(timezone.utc))
     adjustments: list[dict[str, Any]] = []
 
     for line in existing_lines:
-        input_line = submitted.get(line.inventory_item_id)
-        counted = float(input_line["counted_quantity"]) if input_line and input_line.get("counted_quantity") is not None else float(line.counted_quantity)
-        expected = float(line.expected_quantity)
-        item = await repo.require(session, InventoryItem, line.inventory_item_id, "Inventory item")
+        input_line = submitted.get(line.item_id)
+        raw_counted = input_line.get("counted_quantity") if input_line else line.counted_quantity
+        if raw_counted is None:
+            continue
+        counted = float(raw_counted)
+        expected = float(line.system_quantity)
+        stock, _, _ = await _get_stock_item(session, line.item_id)
         line.counted_quantity = counted
-        item.quantity = max(0, counted)
+        stock.quantity = max(0, counted)
         if counted != expected:
-            session.add(StockTransaction(
-                inventory_item_id=item.id,
+            transaction = ItemTransaction(
+                restaurant_id=stock.restaurant_id,
+                item_id=stock.item_id,
                 transaction_type="count_adjustment",
                 quantity_delta=counted - expected,
                 reason=f"Stock count {count.sheet_name}",
                 reference=str(count.id),
                 occurred_at=counted_at,
-            ))
-            adjustments.append(await _item_dict(item))
+            )
+            session.add(transaction)
+            await session.flush()
+            line.item_transaction_id = transaction.id
+            adjustments.append(await _item_dict(session, stock.item_id))
 
     count.status = "submitted"
     count.counted_at = counted_at
@@ -112,31 +284,42 @@ async def submit_count_sheet(session: AsyncSession, count_id: int, data: dict[st
 
 
 async def get_stock_count(session: AsyncSession, count_id: int) -> dict[str, Any]:
-    count = await repo.require(session, StockCount, count_id, "Stock count")
-    lines = await repo.query(session, StockCountLine, conditions=[StockCountLine.stock_count_id == count_id])
+    count = await session.get(InventoryCount, count_id)
+    if count is None:
+        raise KeyError("Stock count")
+    lines = (
+        await session.scalars(
+            select(InventoryCountLine).where(InventoryCountLine.inventory_count_id == count_id)
+        )
+    ).all()
     line_outputs = []
     for line in lines:
-        item = await repo.require(session, InventoryItem, line.inventory_item_id, "Inventory item")
-        expected = float(line.expected_quantity)
+        item = await _item_dict(session, line.item_id)
+        expected = float(line.system_quantity)
         counted = float(line.counted_quantity or 0)
         line_outputs.append({
             **await serialize(session, line),
-            "item_name": item.name,
-            "unit": item.unit,
+            "inventory_item_id": line.item_id,
+            "item_name": item["name"],
+            "unit": item["unit"],
             "variance": counted - expected,
-            "variance_value": (counted - expected) * float(item.unit_cost),
+                "variance_value": (counted - expected) * item["unit_cost"],
         })
     return {**await serialize(session, count), "lines": line_outputs}
 
 
 async def list_stock_counts(session: AsyncSession, restaurant_id: int | None = None) -> list[dict[str, Any]]:
-    conditions = [StockCount.restaurant_id == restaurant_id] if restaurant_id else []
-    rows = await repo.query(session, StockCount, conditions=conditions, order_by=[StockCount.created_at.desc()])
+    query = select(InventoryCount)
+    if restaurant_id:
+        query = query.where(InventoryCount.restaurant_id == restaurant_id)
+    rows = (await session.scalars(query.order_by(InventoryCount.created_at.desc()))).all()
     return [await get_stock_count(session, row.id) for row in rows]
 
 
 async def record_stock_movement(session: AsyncSession, data: dict[str, Any]) -> dict[str, Any]:
-    item = await repo.require(session, InventoryItem, data["inventory_item_id"], "Inventory item")
+    stock, _, current_cost = await _get_stock_item(
+        session, data["inventory_item_id"], data.get("restaurant_id")
+    )
     movement_type = data["transaction_type"]
     quantity = float(data["quantity_delta"])
     if movement_type in {"purchase", "return"} and quantity <= 0:
@@ -148,32 +331,48 @@ async def record_stock_movement(session: AsyncSession, data: dict[str, Any]) -> 
     if quantity == 0:
         raise ValueError("Stock movement quantity cannot be zero")
 
-    new_quantity = max(0, float(item.quantity) + quantity)
+    new_quantity = max(0, float(stock.quantity) + quantity)
+    unit_cost = float(data.get("unit_cost") or (current_cost.unit_cost if current_cost else 0))
     if movement_type in {"purchase", "return"}:
-        item.unit_cost = float(data.get("unit_cost") or item.unit_cost)
-        if data.get("reference"):
-            item.cost_source = data["reference"]
-    item.quantity = new_quantity
-    transaction = StockTransaction(
-        inventory_item_id=item.id,
+        if unit_cost > 0:
+            session.add(ItemCost(
+                restaurant_id=stock.restaurant_id,
+                item_id=stock.item_id,
+                unit_cost=unit_cost,
+                source=data.get("reference", ""),
+            ))
+    stock.quantity = new_quantity
+    transaction = ItemTransaction(
+        restaurant_id=stock.restaurant_id,
+        item_id=stock.item_id,
         transaction_type=movement_type,
         quantity_delta=quantity,
-        unit_cost=data.get("unit_cost") or item.unit_cost,
+        unit_cost=unit_cost,
         reason=data.get("reason", ""),
         reference=data.get("reference", ""),
         occurred_at=_aware(data.get("occurred_at") or datetime.now(timezone.utc)),
     )
-    await repo.add(session, transaction)
+    session.add(transaction)
+    await session.commit()
+    transaction_dict = await serialize(session, transaction)
+    transaction_dict["inventory_item_id"] = transaction.item_id
     return {
-        **await serialize(session, transaction),
-        "item": await _item_dict(item),
+        **transaction_dict,
+        "item": await _item_dict(session, transaction.item_id),
     }
 
 
 async def get_stock_movements(session: AsyncSession, item_id: int | None = None) -> list[dict[str, Any]]:
-    conditions = [StockTransaction.inventory_item_id == item_id] if item_id else []
-    rows = await repo.query(session, StockTransaction, conditions=conditions, order_by=[StockTransaction.occurred_at.desc()])
-    return [await serialize(session, row) for row in rows]
+    query = select(ItemTransaction)
+    if item_id:
+        query = query.where(ItemTransaction.item_id == item_id)
+    rows = (await session.scalars(query.order_by(ItemTransaction.occurred_at.desc()))).all()
+    output = []
+    for row in rows:
+        row_dict = await serialize(session, row)
+        row_dict["inventory_item_id"] = row.item_id
+        output.append(row_dict)
+    return output
 
 
 async def get_stock_valuation(
@@ -186,16 +385,16 @@ async def get_stock_valuation(
     rows: list[dict[str, Any]] = []
     total_opening = total_closing = total_change = 0.0
     for item in items:
-        if restaurant_id and item.restaurant_id != restaurant_id:
+        if restaurant_id and item["restaurant_id"] != restaurant_id:
             continue
         transactions = await repo.query(
             session,
-            StockTransaction,
-            conditions=[StockTransaction.inventory_item_id == item.id],
-            order_by=[StockTransaction.occurred_at],
+            ItemTransaction,
+            conditions=[ItemTransaction.item_id == item["id"]],
+            order_by=[ItemTransaction.occurred_at],
         )
-        opening = float(item.quantity)
-        closing = float(item.quantity)
+        opening = item["quantity"]
+        closing = item["quantity"]
         for transaction in transactions:
             delta = float(transaction.quantity_delta)
             if transaction.occurred_at is None:
@@ -207,13 +406,13 @@ async def get_stock_valuation(
                 closing -= delta
         opening = max(0, opening)
         closing = max(0, closing)
-        opening_value = opening * float(item.unit_cost)
-        closing_value = closing * float(item.unit_cost)
+        opening_value = opening * item["unit_cost"]
+        closing_value = closing * item["unit_cost"]
         change = closing_value - opening_value
         total_opening += opening_value
         total_closing += closing_value
         total_change += change
-        rows.append({**await _item_dict(item), "opening_value": opening_value, "closing_value": closing_value, "value_change": change})
+        rows.append({**item, "opening_value": opening_value, "closing_value": closing_value, "value_change": change})
     return {
         "period_start": period_start,
         "period_end": period_end,
@@ -225,7 +424,7 @@ async def get_stock_valuation(
 
 
 async def get_stock_variance(session: AsyncSession) -> list[dict[str, Any]]:
-    counts = await repo.query(session, StockCount, order_by=[StockCount.created_at.desc()])
+    counts = (await session.scalars(select(InventoryCount).order_by(InventoryCount.created_at.desc()))).all()
     output = []
     for count in counts:
         detail = await get_stock_count(session, count.id)
@@ -243,32 +442,32 @@ async def compare_actual_and_theoretical_usage(
 ) -> dict[str, Any]:
     rows = await repo.query(
         session,
-        StockTransaction,
-        conditions=[StockTransaction.occurred_at >= period_start, StockTransaction.occurred_at <= period_end],
+        ItemTransaction,
+        conditions=[ItemTransaction.occurred_at >= period_start, ItemTransaction.occurred_at <= period_end],
     )
     grouped: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for row in rows:
-        grouped[row.inventory_item_id][row.transaction_type] += float(row.quantity_delta)
+        grouped[row.item_id][row.transaction_type] += float(row.quantity_delta)
     theoretical = {int(line["inventory_item_id"]): float(line["theoretical_quantity"]) for line in theoretical_lines}
     items = await list_items(session)
     comparisons = []
     for item in items:
-        totals = grouped.get(item.id, {})
+        totals = grouped.get(item["id"], {})
         actual_used = -totals.get("sale_usage", 0)
         waste = -totals.get("waste", 0)
         count_variance = totals.get("count_adjustment", 0)
-        expected = theoretical.get(item.id)
+        expected = theoretical.get(item["id"])
         comparison = {
-            **await _item_dict(item),
+            **item,
             "actual_usage": actual_used,
             "waste": waste,
             "count_variance": count_variance,
             "theoretical_usage": expected,
             "unexplained_usage": None if expected is None else max(0, actual_used + waste - expected),
             "variance_percent": None if expected is None else ((actual_used + waste - expected) / expected * 100 if expected else None),
-            "usage_cost": (actual_used + waste) * float(item.unit_cost),
-            "waste_cost": waste * float(item.unit_cost),
-            "source": next((line.get("source", "POS") for line in theoretical_lines if line.get("inventory_item_id") == item.id), ""),
+            "usage_cost": (actual_used + waste) * item["unit_cost"],
+            "waste_cost": waste * item["unit_cost"],
+            "source": next((line.get("source", "POS") for line in theoretical_lines if line.get("inventory_item_id") == item["id"]), ""),
         }
         comparisons.append(comparison)
     return {"period_start": period_start, "period_end": period_end, "items": comparisons}
@@ -285,45 +484,45 @@ async def get_food_usage_report(session: AsyncSession, period_start: datetime, p
     }
 
 
-async def get_reorder_suggestions(session: AsyncSession) -> list[dict[str, Any]]:
-    items = await list_items(session)
+async def get_reorder_suggestions(session: AsyncSession, restaurant_id: int) -> list[dict[str, Any]]:
+    items = await list_items(session, restaurant_id)
     suggestions = []
     for item in items:
-        target = float(item.desired_level or item.par_level)
-        gap = target - float(item.quantity)
+        target = float(item["desired_level"] or item["par_level"])
+        gap = target - item["quantity"]
         if gap <= 0:
             continue
         suggestions.append({
-            "inventory_item_id": item.id,
-            "name": item.name,
-            "supplier_cost_source": item.cost_source,
-            "current_quantity": item.quantity,
+            "inventory_item_id": item["id"],
+            "name": item["name"],
+            "supplier_cost_source": item["cost_source"],
+            "current_quantity": item["quantity"],
             "target_quantity": target,
             "suggested_quantity": gap,
-            "unit": item.unit,
-            "estimated_cost": gap * float(item.unit_cost),
+            "unit": item["unit"],
+            "estimated_cost": gap * item["unit_cost"],
         })
     return suggestions
 
 
 async def get_inventory_analysis(session: AsyncSession, restaurant_id: int | None = None) -> dict[str, Any]:
-    items = await list_items(session)
-    selected = [item for item in items if not restaurant_id or item.restaurant_id == restaurant_id]
-    total_value = sum(float(item.quantity) * float(item.unit_cost) for item in selected)
-    below_par = [await _item_dict(item) for item in selected if float(item.par_level) and float(item.quantity) < float(item.par_level)]
+    items = await list_items(session, restaurant_id)
+    selected = [item for item in items if not restaurant_id or item["restaurant_id"] == restaurant_id]
+    total_value = sum(item["quantity"] * item["unit_cost"] for item in selected)
+    below_par = [item for item in selected if item["par_level"] and item["quantity"] < item["par_level"]]
     by_category: dict[str, float] = defaultdict(float)
     by_location: dict[str, float] = defaultdict(float)
     for item in selected:
-        value = float(item.quantity) * float(item.unit_cost)
-        by_category[item.category] += value
-        by_location[item.location] += value
+        value = item["quantity"] * item["unit_cost"]
+        by_category[item["category"]] += value
+        by_location[item["location"]] += value
     return {
         "item_count": len(selected),
         "total_stock_value": total_value,
         "below_par": below_par,
         "value_by_category": dict(by_category),
         "value_by_location": dict(by_location),
-        "reorder_suggestions": await get_reorder_suggestions(session),
+        "reorder_suggestions": await get_reorder_suggestions(session, restaurant_id) if restaurant_id else [],
     }
 
 
@@ -333,21 +532,6 @@ async def serialize(session: AsyncSession, row: Any) -> dict[str, Any]:
         value = getattr(row, field)
         output[field] = float(value) if isinstance(value, Decimal) else value
     return output
-
-
-async def _item_dict(item: InventoryItem) -> dict[str, Any]:
-    quantity = float(item.quantity)
-    par = float(item.par_level)
-    return {
-        **{field: getattr(item, field) for field in (
-            "id", "name", "category", "location", "unit", "conversion", "unit_cost",
-            "cost_source", "par_level", "par_unit", "desired_level", "yield_factor", "restaurant_id",
-        )},
-        "quantity": quantity,
-        "par_level": par,
-        "stock_value": quantity * float(item.unit_cost),
-        "below_par": bool(par and quantity < par),
-    }
 
 
 def _aware(value: datetime) -> datetime:
@@ -844,6 +1028,12 @@ async def seed_if_empty(session: AsyncSession) -> int:
     items = await list_items(session)
     if items:
         return 0
-    for row in SEED:
-        await add_item(session, InventoryItem(**row))
+    try:
+        for row in SEED:
+            await create_stock_item(session, row)
+    except Exception as exc:
+        if isinstance(exc, RuntimeError):
+            return 0
+        await session.rollback()
+        return 0
     return len(SEED)
