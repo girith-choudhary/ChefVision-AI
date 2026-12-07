@@ -64,7 +64,7 @@ def _provider_request(
         "temperature": temperature,
         "max_output_tokens": 32000,
         "top_p": 1,
-        "reasoning": {"effort": "medium"},
+        "reasoning": {"effort": "low"},
     }
     if tools:
         payload["tools"] = tools
