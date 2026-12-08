@@ -17,11 +17,11 @@ export type Supplier = {
   name: string;
   terms: string;
   contact: string;
-  ordering: "Email" | "Portal" | "EDI";
+  ordering: "—" | "Email" | "Portal" | "EDI";
   invoices: number;
   spend: number;
-  onTime: number;
-  priceIncreases: number;
+  onTime: number | null;
+  priceIncreases: number | null;
 };
 
 export type SupplierItem = {
@@ -38,11 +38,11 @@ export type InvoiceLine = {
   supplierSku: string;
   supplierItem: string;
   ingredient: string | null;
-  confidence: number;
+  confidence?: number;
   quantity: number;
   unit: string;
   unitPrice: number;
-  previousUnitPrice: number;
+  previousUnitPrice: number | null;
   total: number;
   category: string;
   charge: "Goods" | "Freight" | "Tax" | "Fee";
@@ -55,15 +55,17 @@ export type Invoice = {
   supplier: string;
   date: string;
   due: string;
-  source: "Photo" | "PDF" | "Email" | "Integration";
+  source: "—" | "Photo" | "PDF" | "Email" | "Integration";
   status: Extract<AccountingStatus, "Needs review" | "Approved" | "Published" | "Paid">;
-  extraction: number;
+  extraction: number | null;
   purchaseOrder: string | null;
   accountingSystem: string;
+  notes: string | null;
   subtotal: number;
   tax: number;
   delivery: number;
   total: number;
+  paidAmount: number;
   categorySummary: Array<{ category: string; amount: number }>;
   lines: InvoiceLine[];
 };

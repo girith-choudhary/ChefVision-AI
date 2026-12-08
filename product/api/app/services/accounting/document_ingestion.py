@@ -1,6 +1,9 @@
 import re
 import time
+import uuid
 from datetime import date, datetime
+from html import unescape
+from html.parser import HTMLParser
 from decimal import Decimal, InvalidOperation
 from typing import AsyncGenerator
 
@@ -8,7 +11,7 @@ from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 
-from app.services.accounting.models import Invoice, InvoiceItem, Item, ItemStock, ItemTransaction, PurchaseOrder, PurchaseOrderItem, Supplier, UploadedDocument
+from app.services.accounting.models import Invoice, InvoiceItem, Item, ItemCost, ItemStock, ItemTransaction, PurchaseOrder, PurchaseOrderItem, Supplier, UploadedDocument
 from app.services.documents import classify_document_text, classify_image_bytes, parse_document_async
 from app.services.traces import service as trace_service
 
@@ -16,10 +19,10 @@ from app.services.traces import service as trace_service
 FIELD_PATTERNS = {
     "supplier": re.compile(r"(?:supplier|vendor)\s*:\s*(.+)", re.I),
     "invoice_number": re.compile(r"(?:invoice|bill)\s*(?:number|no\.?|#)\s*:\s*(\S+)", re.I),
-    "invoice_date": re.compile(r"(?:invoice|bill)\s*date\s*:\s*(\d{4}-\d{2}-\d{2})", re.I),
-    "due_date": re.compile(r"(?:due|payment)\s*date\s*:\s*(\d{4}-\d{2}-\d{2})", re.I),
+    "invoice_date": re.compile(r"(?:invoice|bill)\s*date\s*:\s*([^|\n]+)", re.I),
+    "due_date": re.compile(r"(?:due|payment)\s*date\s*:\s*([^|\n]+)", re.I),
     "order_number": re.compile(r"(?:purchase\s*order|p\.?o\.?|order)\s*(?:number|no\.?|#)\s*:\s*(\S+)", re.I),
-    "order_date": re.compile(r"(?:order|p\.?o\.?)\s*date\s*:\s*(\d{4}-\d{2}-\d{2})", re.I),
+    "order_date": re.compile(r"(?:order|p\.?o\.?)\s*date\s*:\s*([^|\n]+)", re.I),
     "tax": re.compile(r"(?:tax|vat)\s*:\s*([\d.,]+)", re.I),
     "total": re.compile(r"(?:total|amount\s+due)\s*:\s*([\d.,]+)", re.I),
 }
@@ -32,6 +35,51 @@ TABLE_LINE = re.compile(
     r"^(?P<name>.+?)\s{2,}\|?\s*(?P<quantity>[\d.]+)\s*\|?\s*(?P<unit>[A-Za-z]+)\s*\|?\s*"
     r"(?:\$)?(?P<unit_cost>[\d.,]+)(?:\s*\|?\s*(?:\$)?[\d.,]+)?$"
 )
+
+
+class _HTMLTableParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.rows = []
+        self._row = None
+        self._cell = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self._row = []
+        elif tag in {"td", "th"} and self._row is not None:
+            self._cell = []
+
+    def handle_data(self, data):
+        if self._cell is not None:
+            self._cell.append(data)
+
+    def handle_endtag(self, tag):
+        if tag in {"td", "th"} and self._row is not None and self._cell is not None:
+            value = " ".join("".join(self._cell).split())
+            self._row.append(value)
+            self._cell = None
+        elif tag == "tr" and self._row is not None:
+            if self._row:
+                self.rows.append(self._row)
+            self._row = None
+            self._cell = None
+
+
+def _html_table_rows(text: str) -> list[list[str]]:
+    parser = _HTMLTableParser()
+    parser.feed(text)
+    parser.close()
+    return parser.rows
+
+
+def _clean_html_text(text: str) -> str:
+    text = re.sub(r"(?i)\s*<(?:b|strong)>", lambda match: "\n" + match.group(0).strip(), text)
+    text = re.sub(r"(?i)\s*<table>", "\n<table>", text)
+    text = re.sub(r"(?i)</t[dh]>", " | ", text)
+    text = re.sub(r"(?i)</tr>", "\n", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return unescape(text)
 
 
 def _pattern_value(text: str, name: str) -> str | None:
@@ -51,6 +99,163 @@ def _decimal(value: str | None) -> Decimal | None:
 def _date(value: str | None) -> date | None:
     if not value:
         return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    value = value.strip().rstrip(".,")
+    for date_format in ("%Y-%m-%d", "%m/%d/%Y", "%B %d, %Y", "%b %d, %Y"):
+        try:
+            return datetime.strptime(value, date_format).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _supplier_name_from_text(text: str) -> str | None:
+    bold_match = re.search(r"<(?:strong|b)>(.*?)</(?:strong|b)>", text, re.I | re.S)
+    if bold_match:
+        bold_text = " ".join(_clean_html_text(bold_match.group(1)).split())
+        if bold_text and not re.search(r"^\s*(?:invoice|bill|remit)\b", bold_text, re.I):
+            return bold_text[:180]
+
+    lines = [" ".join(line.split()) for line in _clean_html_text(text).splitlines()]
+    lines = [line.strip(" •-#") for line in lines if line.strip(" •-#")]
+    company_pattern = re.compile(
+        r"\b(?:inc|llc|ltd|corp|company|co\.?|foods|produce|distribut\w*|restaurant)\b",
+        re.I,
+    )
+    for line in lines[:5]:
+        if company_pattern.search(line):
+            return line[:180]
+    return lines[0][:180] if lines else None
+
+
+def _summary_value(rows: list[list[str]], labels: tuple[str, ...]) -> Decimal | None:
+    for row in rows:
+        if len(row) < 2:
+            continue
+        if any(re.search(label, row[0], re.I) for label in labels):
+            return _decimal(row[1])
+    return None
+
+
+def _json_safe(value):
+    """Convert Python values produced by parsing into JSON-compatible values."""
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, (date, datetime, uuid.UUID)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    return value
+
+
+def _html_line_items(rows: list[list[str]]) -> list[dict]:
+    header_index = None
+    for index, row in enumerate(rows):
+        lower = [cell.lower() for cell in row]
+        if any(cell.startswith("item #") for cell in lower) and any("description" in cell for cell in lower):
+            header_index = index
+            break
+    if header_index is None:
+        return []
+
+    header = [cell.lower() for cell in rows[header_index]]
+    column_names = {
+        "item_number": next((index for index, cell in enumerate(header) if cell.startswith("item #")), None),
+        "quantity_ordered": next((index for index, cell in enumerate(header) if "ord" in cell), None),
+        "quantity_shipped": next((index for index, cell in enumerate(header) if "shp" in cell), None),
+        "pack_size": next((index for index, cell in enumerate(header) if "pack" in cell and "size" in cell), None),
+        "description": next((index for index, cell in enumerate(header) if "description" in cell), None),
+        "unit_cost": next((index for index, cell in enumerate(header) if "unit price" in cell), None),
+        "line_total": next((index for index, cell in enumerate(header) if "ext. price" in cell or "ext price" in cell), None),
+    }
+    if column_names["item_number"] is None or column_names["description"] is None:
+        return []
+
+    lines = []
+    for row in rows[header_index + 1:]:
+        if len(row) <= max(column_names["item_number"], column_names["description"]):
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9-]+", row[column_names["item_number"]].strip()):
+            continue
+
+        description = row[column_names["description"]].strip()
+        if not description:
+            continue
+
+        quantity_value = None
+        if column_names["quantity_shipped"] is not None:
+            quantity_value = _decimal(row[column_names["quantity_shipped"]])
+        if quantity_value is None and column_names["quantity_ordered"] is not None:
+            quantity_value = _decimal(row[column_names["quantity_ordered"]])
+        if quantity_value is None or quantity_value <= 0:
+            continue
+
+        unit_cost = None
+        if column_names["unit_cost"] is not None:
+            unit_cost = _decimal(row[column_names["unit_cost"]])
+        if unit_cost is None and column_names["line_total"] is not None:
+            unit_cost = _decimal(row[column_names["line_total"]])
+            if unit_cost is not None:
+                unit_cost = unit_cost / quantity_value
+        if unit_cost is None:
+            continue
+
+        pack_size = row[column_names["pack_size"]] if column_names["pack_size"] is not None else ""
+        unit_parts = pack_size.split("/")[-1].strip().split()
+        unit = unit_parts[-1].strip(".,") if unit_parts else "ea"
+
+        line = {
+            "item_name": description,
+            "quantity": quantity_value,
+            "unit": unit or "ea",
+            "unit_cost": unit_cost,
+        }
+        if column_names["line_total"] is not None:
+            line["line_total"] = _decimal(row[column_names["line_total"]])
+        lines.append(line)
+    return lines
+
+
+async def _find_or_create_supplier(
+    session: AsyncSession,
+    restaurant_id: int,
+    supplier_name: str,
+) -> Supplier:
+    supplier = await session.scalar(
+        select(Supplier).where(
+            Supplier.restaurant_id == restaurant_id,
+            func.lower(Supplier.name) == supplier_name.lower(),
+        )
+    )
+    if supplier is None:
+        supplier = Supplier(
+            restaurant_id=restaurant_id,
+            name=supplier_name,
+            active=True,
+        )
+        session.add(supplier)
+        await session.flush()
+    return supplier
+
+
+async def _find_or_create_item(session: AsyncSession, line: dict) -> Item:
+    item_name = line["item_name"]
+    item = await session.scalar(select(Item).where(func.lower(Item.name) == item_name.lower()))
+    if item is None:
+        item = Item(
+            name=item_name,
+            category="Purchased",
+            base_unit=line.get("unit", "ea"),
+            description="Created from document extraction",
+        )
+        session.add(item)
+        await session.flush()
+    return item
     try:
         return datetime.strptime(value, "%Y-%m-%d").date()
     except ValueError:
@@ -58,24 +263,34 @@ def _date(value: str | None) -> date | None:
 
 
 def extract_accounting_fields(text: str) -> dict:
-    fields = {name: _pattern_value(text, name) for name in FIELD_PATTERNS}
-    fields["tax"] = _decimal(fields["tax"])
-    fields["total"] = _decimal(fields["total"])
+    table_rows = _html_table_rows(text)
+    plain_text = _clean_html_text(text)
+    fields = {name: _pattern_value(plain_text, name) for name in FIELD_PATTERNS}
+    fields["supplier"] = fields["supplier"] or _supplier_name_from_text(text)
+    fields["invoice_date"] = _date(fields["invoice_date"])
+    fields["due_date"] = _date(fields["due_date"])
+    fields["order_date"] = _date(fields["order_date"])
+    fields["tax"] = fields["tax"] or _summary_value(table_rows, (r"\btax\b", r"\bvat\b"))
+    fields["total"] = fields["total"] or _summary_value(
+        table_rows,
+        (r"total\s+invoice", r"amount\s+due", r"^total\b"),
+    )
 
-    lines = []
-    for line in text.splitlines():
-        match = LABELED_LINE.search(line) or TABLE_LINE.match(line.strip())
-        if not match:
-            continue
-        unit_cost = _decimal(match.group("unit_cost"))
-        if unit_cost is None:
-            continue
-        lines.append({
-            "item_name": match.group("name").strip(" |"),
-            "quantity": Decimal(match.group("quantity")),
-            "unit": match.group("unit"),
-            "unit_cost": unit_cost,
-        })
+    lines = _html_line_items(table_rows)
+    if not lines:
+        for line in plain_text.splitlines():
+            match = LABELED_LINE.search(line) or TABLE_LINE.match(line.strip())
+            if not match:
+                continue
+            unit_cost = _decimal(match.group("unit_cost"))
+            if unit_cost is None:
+                continue
+            lines.append({
+                "item_name": match.group("name").strip(" |"),
+                "quantity": Decimal(match.group("quantity")),
+                "unit": match.group("unit"),
+                "unit_cost": unit_cost,
+            })
 
     fields["lines"] = lines
     fields["complete"] = bool((fields["invoice_number"] or fields["order_number"]) and lines)
@@ -122,39 +337,96 @@ async def _classification(
 
 async def _save_invoice(session: AsyncSession, restaurant_id: int, fields: dict) -> dict:
     supplier_name = fields.get("supplier")
-    if not supplier_name or not fields["lines"]:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Invoice extraction did not find a supplier and lines")
-    supplier = await session.scalar(
-        select(Supplier).where(func.lower(Supplier.name) == supplier_name.lower())
+    supplier = await _find_or_create_supplier(
+        session,
+        restaurant_id,
+        supplier_name or "Unknown Supplier",
     )
-    if supplier is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Supplier '{supplier_name}' not found")
+
+    subtotal = sum(
+        (line["quantity"] * line["unit_cost"] for line in fields.get("lines", [])),
+        Decimal("0"),
+    )
+    tax = fields.get("tax") or Decimal("0")
+    total = fields.get("total")
+    if total is None:
+        total = subtotal + tax
 
     invoice_number = fields.get("invoice_number") or f"DOC-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    existing_invoice = await session.scalar(
+        select(Invoice).where(
+            Invoice.restaurant_id == restaurant_id,
+            Invoice.supplier_id == supplier.id,
+            Invoice.invoice_number == invoice_number,
+        )
+    )
+    if existing_invoice is not None:
+        return {"id": existing_invoice.id}
+
     invoice = Invoice(
         restaurant_id=restaurant_id,
         supplier_id=supplier.id,
         invoice_number=invoice_number,
         invoice_date=_date(fields.get("invoice_date")) or date.today(),
         due_date=_date(fields.get("due_date")),
-        subtotal=sum((line["quantity"] * line["unit_cost"] for line in fields["lines"]), Decimal("0")),
-        tax=fields.get("tax") or Decimal("0"),
-        total=fields.get("total") or Decimal("0"),
+        subtotal=subtotal,
+        tax=tax,
+        total=total,
         notes="Created from document extraction",
     )
     session.add(invoice)
     await session.flush()
 
     for line in fields["lines"]:
-        item = await session.scalar(select(Item).where(func.lower(Item.name) == line["item_name"].lower()))
-        if item is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"Item '{line['item_name']}' not found")
-        session.add(InvoiceItem(
+        item = await _find_or_create_item(session, line)
+        invoice_item = InvoiceItem(
             invoice_id=invoice.id,
             item_id=item.id,
             quantity=line["quantity"],
+            unit=line.get("unit", "ea"),
             unit_cost=line["unit_cost"],
             line_total=line["quantity"] * line["unit_cost"],
+        )
+        session.add(invoice_item)
+        await session.flush()
+
+        session.add(ItemCost(
+            restaurant_id=restaurant_id,
+            item_id=item.id,
+            supplier_id=supplier.id,
+            invoice_item_id=invoice_item.id,
+            unit_cost=line["unit_cost"],
+            source=invoice_number,
+            currency=invoice.currency,
+        ))
+
+        stock = await session.scalar(
+            select(ItemStock).where(
+                ItemStock.restaurant_id == restaurant_id,
+                ItemStock.item_id == item.id,
+            )
+        )
+        if stock is None:
+            stock = ItemStock(
+                restaurant_id=restaurant_id,
+                item_id=item.id,
+                quantity=Decimal("0"),
+                par_quantity=Decimal("0"),
+                par_unit=line.get("unit", "ea"),
+            )
+            session.add(stock)
+            await session.flush()
+        stock.quantity += line["quantity"]
+
+        session.add(ItemTransaction(
+            restaurant_id=restaurant_id,
+            item_id=item.id,
+            transaction_type="purchase",
+            quantity_delta=line["quantity"],
+            unit_cost=line["unit_cost"],
+            reason=f"Invoice {invoice_number}",
+            invoice_item_id=invoice_item.id,
+            reference=invoice_number,
         ))
     await session.commit()
     return {"id": invoice.id}
@@ -162,28 +434,35 @@ async def _save_invoice(session: AsyncSession, restaurant_id: int, fields: dict)
 
 async def _save_purchase_order(session: AsyncSession, restaurant_id: int, fields: dict) -> dict:
     supplier_name = fields.get("supplier")
-    if not supplier_name or not fields["lines"]:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Purchase order extraction did not find a supplier and lines")
-    supplier = await session.scalar(
-        select(Supplier).where(func.lower(Supplier.name) == supplier_name.lower())
+    supplier = await _find_or_create_supplier(
+        session,
+        restaurant_id,
+        supplier_name or "Unknown Supplier",
     )
-    if supplier is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Supplier '{supplier_name}' not found")
+
+    order_number = fields.get("order_number") or f"DOC-{datetime.now().strftime('%Y%m%d%H%M%S')}"
+    existing_order = await session.scalar(
+        select(PurchaseOrder).where(
+            PurchaseOrder.restaurant_id == restaurant_id,
+            PurchaseOrder.supplier_id == supplier.id,
+            PurchaseOrder.order_number == order_number,
+        )
+    )
+    if existing_order is not None:
+        return {"purchase_order": {"id": existing_order.id}}
 
     order = PurchaseOrder(
         restaurant_id=restaurant_id,
         supplier_id=supplier.id,
-        order_number=fields.get("order_number") or f"DOC-{datetime.now().strftime('%Y%m%d%H%M%S')}",
+        order_number=order_number,
         status="received",
         order_date=_date(fields.get("order_date")) or date.today(),
         notes="Created from document extraction",
     )
     session.add(order)
     await session.flush()
-    for line in fields["lines"]:
-        item = await session.scalar(select(Item).where(func.lower(Item.name) == line["item_name"].lower()))
-        if item is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, f"Item '{line['item_name']}' not found")
+    for line in fields.get("lines", []):
+        item = await _find_or_create_item(session, line)
         session.add(PurchaseOrderItem(
             purchase_order_id=order.id,
             item_id=item.id,
@@ -355,9 +634,9 @@ async def ingest_accounting_document_stream(
     document = UploadedDocument(
         restaurant_id=restaurant_id, source=source, filename=upload.filename or parsed.filename,
         content_type=upload.content_type or parsed.content_type, size_bytes=parsed.size_bytes,
-        classification=destination, classification_confidence=classification_confidence,
-        classification_data=classification_data, extraction_method="reducto",
-        extraction_data=parsed.result | {"text": parsed.text, "fields": fields},
+            classification=destination, classification_confidence=classification_confidence,
+            classification_data=_json_safe(classification_data), extraction_method="reducto",
+            extraction_data=_json_safe(parsed.result | {"text": parsed.text, "fields": fields}),
         target_table=target_table, target_id=target_id,
     )
     session.add(document)

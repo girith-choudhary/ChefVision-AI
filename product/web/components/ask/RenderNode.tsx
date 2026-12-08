@@ -1,6 +1,15 @@
 "use client";
 
 import type { UINode, UITone } from "./ui-node";
+import AreaChart, { Area } from "@/components/charts/area-chart";
+import BklitBarChart from "@/components/charts/bar-chart";
+import Bar from "@/components/charts/bar";
+import BklitLineChart, { Line } from "@/components/charts/line-chart";
+import Grid from "@/components/charts/grid";
+import ChartTooltip from "@/components/charts/tooltip/chart-tooltip";
+import BarYAxis from "@/components/charts/bar-y-axis";
+import RingChart from "@/components/charts/ring-chart";
+import Ring from "@/components/charts/ring";
 import { StatusBadge, type Tone } from "../shared/ui";
 import MarkdownText from "./MarkdownText";
 
@@ -47,6 +56,137 @@ function BarChart({
           </span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function VisualTable({
+  data,
+  labelKey,
+  valueKey,
+}: {
+  data: Record<string, unknown>[];
+  labelKey: string;
+  valueKey: string;
+}) {
+  const columns = Object.keys(data[0]).slice(0, 5);
+  if (!columns.includes(valueKey)) columns[columns.length - 1] = valueKey;
+  return (
+    <div className="overflow-hidden rounded-xl bg-slate-50">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            {columns.map((column) => <th key={column} className="px-3 py-2">{column}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {data.slice(0, 8).map((row, index) => (
+            <tr key={index} className="[&:not(:first-child)]:border-t border-slate-100">
+              {columns.map((column) => (
+                <td key={column} className="px-3 py-2 text-xs text-slate-600">{String(row[column] ?? "—")}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function VisualNode({
+  capability,
+  data,
+  labelKey,
+  valueKey,
+}: {
+  capability: string;
+  data: Record<string, unknown>[];
+  labelKey: string;
+  valueKey: string;
+}) {
+  const points = data
+    .filter((row) => typeof row[valueKey] === "number" && Number.isFinite(row[valueKey]))
+    .slice(0, 12);
+
+  if (capability === "table" || points.length < 2) {
+    return <VisualTable data={data} labelKey={labelKey} valueKey={valueKey} />;
+  }
+
+  const aspect = "16 / 7";
+  const margin = { top: 24, right: 24, bottom: 24, left: 24 };
+
+  if (capability === "area_chart") {
+    return (
+      <AreaChart aspectRatio={aspect} data={points} xDataKey={labelKey} margin={margin}>
+        <Grid horizontal vertical={false} />
+        <Area dataKey={valueKey} fill="var(--chart-1)" fillOpacity={0.6} gradientToOpacity={0.2} strokeWidth={3} />
+        <ChartTooltip />
+      </AreaChart>
+    );
+  }
+  if (capability === "line_chart" || capability === "live_line_chart" || capability === "sparkline") {
+    return (
+      <BklitLineChart aspectRatio={aspect} data={points} xDataKey={labelKey} margin={margin}>
+        <Grid horizontal vertical={false} />
+        <Line dataKey={valueKey} showMarkers stroke="var(--chart-2)" strokeWidth={3} />
+        <ChartTooltip />
+      </BklitLineChart>
+    );
+  }
+  if (capability === "bar_chart" || capability === "waterfall_chart" || capability === "profit_loss_line") {
+    const categoricalPoints = points.slice(0, 8);
+    const labelWidth = Math.min(
+      180,
+      Math.max(
+        80,
+        Math.max(...categoricalPoints.map((point) => String(point[labelKey]).length)) * 7 + 24
+      )
+    );
+
+    return (
+      <BklitBarChart
+        aspectRatio={categoricalPoints.length > 5 ? "16 / 9" : aspect}
+        data={categoricalPoints}
+        xDataKey={labelKey}
+        orientation="horizontal"
+        margin={{ ...margin, left: labelWidth, right: 64 }}
+      >
+        <Grid horizontal vertical={false} />
+        <Bar
+          dataKey={valueKey}
+          fill="var(--chart-1)"
+          lineCap="round"
+          showValue
+        />
+        <BarYAxis showAllLabels maxLabels={8} />
+        <ChartTooltip />
+      </BklitBarChart>
+    );
+  }
+  if (capability === "ring_chart" || capability === "radial_chart" || capability === "gauge") {
+    const maxValue = Math.max(...points.map((point) => Number(point[valueKey])), 1) * 1.2;
+    return (
+      <div className="h-64">
+        <RingChart data={points.map((point) => ({
+          label: String(point[labelKey]),
+          value: Number(point[valueKey]),
+          maxValue,
+        }))}>
+          {points.map((point, index) => <Ring key={String(point[labelKey])} index={index} />)}
+        </RingChart>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <StatusBadge label={capability.replace(/_/g, " ")} tone="sky" />
+      <BarChart
+        data={points.map((point) => ({
+          label: String(point[labelKey]),
+          value: Number(point[valueKey]),
+        }))}
+      />
     </div>
   );
 }
@@ -184,6 +324,21 @@ export default function RenderNode({
             <div className="px-1 pb-2 text-xs font-bold text-slate-800">{node.title}</div>
           )}
           <BarChart data={node.data} unit={node.unit} />
+        </div>
+      );
+
+    case "Visual":
+      return (
+        <div>
+          {node.title && (
+            <div className="px-1 pb-2 text-xs font-bold text-slate-800">{node.title}</div>
+          )}
+          <VisualNode
+            capability={node.capability}
+            data={node.data}
+            labelKey={node.label_key}
+            valueKey={node.value_key}
+          />
         </div>
       );
 

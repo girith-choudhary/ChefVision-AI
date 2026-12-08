@@ -40,6 +40,15 @@ export type UINode =
       data: { label: string; value: number }[];
       unit?: string;
     }
+  | {
+      component: "Visual";
+      title?: string;
+      capability: string;
+      data: Record<string, unknown>[];
+      label_key: string;
+      value_key: string;
+      confidence?: number;
+    }
   | { component: "Badge"; label: string; tone?: UITone }
   | {
       component: "Button";
@@ -59,6 +68,7 @@ const COMPONENTS = [
   "List",
   "Table",
   "Chart",
+  "Visual",
   "Badge",
   "Button",
   "Divider",
@@ -86,6 +96,7 @@ Renders the assistant's reply as UI. Emit ONE UINode tree. Components:
 - List { items: [{ title, detail? }] }
 - Table { title?, columns: string[], rows: string[][] }
 - Chart { title?, data: [{ label, value }], unit? } — horizontal bars, auto-scaled
+- Visual { title?, capability, data, label_key, value_key } — Bklit visual selected by the decision model
 - Badge { label, tone? }
 - Button { label, action?, variant?: "primary"|"secondary" } — action id comes back to you
 - Divider {}

@@ -32,6 +32,12 @@ def _is_available(start: time, open_time: time, close_time: time) -> bool:
 
 
 async def get_or_create_default_restaurant(session: AsyncSession) -> Restaurant:
+    restaurants = (
+        await session.scalars(select(Restaurant).order_by(Restaurant.id))
+    ).all()
+    if restaurants:
+        return restaurants[0]
+
     restaurant = await session.scalar(
         select(Restaurant).where(Restaurant.name == DEFAULT_RESTAURANT_NAME)
     )

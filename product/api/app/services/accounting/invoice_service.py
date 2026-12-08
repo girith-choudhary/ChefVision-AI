@@ -19,6 +19,8 @@ from app.services.accounting.models import (
     ItemCost,
     ItemStock,
     ItemTransaction,
+    PurchaseOrder,
+    UploadedDocument,
     PurchaseOrderItem,
     Restaurant,
     Supplier,
@@ -239,12 +241,44 @@ async def get_invoice_detail(session: AsyncSession, invoice_id: int) -> dict:
         values = scalar_dict(item)
         internal = await session.get(Item, item.item_id)
         values["item_name"] = internal.name if internal else None
+        values["category"] = internal.category if internal else None
+        previous_cost = await session.scalar(
+            select(ItemCost)
+            .where(
+                ItemCost.item_id == item.item_id,
+                ItemCost.invoice_item_id != item.id,
+            )
+            .order_by(ItemCost.effective_at.desc(), ItemCost.id.desc())
+        )
+        values["previous_unit_cost"] = previous_cost.unit_cost if previous_cost else None
         line_data.append(values)
+
+    document = await session.scalar(
+        select(UploadedDocument).where(
+            UploadedDocument.target_table == "invoices",
+            UploadedDocument.target_id == invoice_id,
+        )
+    )
+    purchase_order = (
+        await session.get(PurchaseOrder, invoice.purchase_order_id)
+        if invoice.purchase_order_id
+        else None
+    )
     return {
-        "invoice": scalar_dict(invoice),
+        "invoice": {
+            **scalar_dict(invoice),
+            "supplier_name": supplier.name if supplier else None,
+            "purchase_order_number": purchase_order.order_number if purchase_order else None,
+        },
         "supplier": scalar_dict(supplier) if supplier else None,
         "lines": line_data,
         "paid_amount": await _paid_amount(session, invoice),
+        "document": {
+            "filename": document.filename,
+            "content_type": document.content_type,
+            "classification": document.classification,
+            "classification_confidence": document.classification_confidence,
+        } if document else None,
     }
 
 

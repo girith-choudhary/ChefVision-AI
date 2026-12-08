@@ -55,7 +55,13 @@ const PIPELINE_STEPS = [
 ] as const;
 
 export default function InvoicesPage() {
-  const { invoices: apiInvoices, suppliers: apiSuppliers, loading: dataLoading, error: dataError } = useAccountingData();
+  const {
+    invoices: apiInvoices,
+    suppliers: apiSuppliers,
+    loading: dataLoading,
+    error: dataError,
+    refresh,
+  } = useAccountingData();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null);
   const invoices = apiInvoices;
@@ -74,7 +80,6 @@ export default function InvoicesPage() {
     setUploadResult(null);
     try {
       const body = new FormData();
-      body.append("restaurant_id", "1");
       body.append("file", file, file.name);
       setPipelineSteps([]);
       const response = await fetch(`${API_URL}/accounting/documents/upload/stream`, { method: "POST", body });
@@ -100,6 +105,7 @@ export default function InvoicesPage() {
             const event = JSON.parse(data) as PipelineStep;
             if (event.step === "done") {
               setUploadResult(event as unknown as UploadedDocumentResult);
+              refresh();
             } else {
               setPipelineSteps((prev) => {
                 const existing = prev.findIndex((s) => s.step === event.step);
@@ -254,7 +260,7 @@ function SupplierDetail({ supplier, invoices, onClose }: { supplier: Supplier; i
           <Field label="Contact" value={supplier.contact} />
           <Field label="Invoices" value={`${supplier.invoices}`} />
           <Field label="Spend" value={money(supplier.spend)} />
-          <Field label="On time" value={`${supplier.onTime}%`} />
+          <Field label="On time" value={supplier.onTime === null ? "—" : `${supplier.onTime}%`} />
         </div>
 
         <Panel title="Invoices" contentClassName="overflow-x-auto">
@@ -299,14 +305,19 @@ function InvoiceDetail({ invoice, onClose }: { invoice: Invoice; onClose: () => 
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-8">
           <Field label="Date" value={invoice.date} />
           <Field label="Due" value={invoice.due} />
           <Field label="Source" value={invoice.source} />
           <Field label="Purchase order" value={invoice.purchaseOrder ?? "Unmatched"} />
           <Field label="Accounting" value={invoice.accountingSystem} />
           <Field label="Extraction" value={`${invoice.extraction}%`} />
+          <Field label="Paid" value={money(invoice.paidAmount, 2)} />
         </div>
+
+        {invoice.notes ? (
+          <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50 p-3 text-sm text-slate-600">{invoice.notes}</div>
+        ) : null}
 
         <div className="mt-4 overflow-hidden rounded-lg border border-slate-100">
           <div className="overflow-x-auto">
@@ -329,7 +340,7 @@ function InvoiceDetail({ invoice, onClose }: { invoice: Invoice; onClose: () => 
                   <tr key={line.supplierSku} className="transition-colors hover:bg-slate-50">
                     <td className="py-2.5 pl-4 pr-3 font-medium text-slate-900">{line.supplierItem}</td>
                     <td className="py-2.5 pr-3 text-slate-500">{line.ingredient ?? "Needs match"}</td>
-                    <td className="w-20 py-2.5 pr-3"><Progress value={line.confidence} tone={line.confidence >= 90 ? "emerald" : "amber"} /></td>
+                    <td className="w-20 py-2.5 pr-3">{line.confidence == null ? <span className="text-xs text-slate-500">—</span> : <Progress value={line.confidence} tone={line.confidence >= 90 ? "emerald" : "amber"} />}</td>
                     <td className="py-2.5 pr-3 text-right tabular-nums">{line.quantity} {line.unit}</td>
                     <td className="py-2.5 pr-3 text-right tabular-nums">{money(line.unitPrice, 2)}</td>
                     <td className="py-2.5 pr-3 text-right tabular-nums text-slate-500">{money(line.previousUnitPrice, 2)}</td>

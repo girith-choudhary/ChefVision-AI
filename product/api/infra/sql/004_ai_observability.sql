@@ -4,8 +4,8 @@ CREATE TABLE ai_conversations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     restaurant_id BIGINT REFERENCES restaurants(id),
     employee_id BIGINT REFERENCES employees(id),
-    channel VARCHAR(12) NOT NULL DEFAULT 'chat'
-        CHECK (channel IN ('chat', 'voice')),
+    channel VARCHAR(40) NOT NULL DEFAULT 'chat'
+        CHECK (channel IN ('chat', 'voice', 'document_upload')),
     title TEXT,
     metadata JSONB NOT NULL DEFAULT '{}',
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,

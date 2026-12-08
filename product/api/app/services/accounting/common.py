@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.accounting.models import (
@@ -11,6 +11,7 @@ from app.services.accounting.models import (
     Supplier,
     SupplierContract,
     SupplierContractItem,
+    Invoice,
 )
 
 
@@ -29,11 +30,30 @@ async def get_supplier(session: AsyncSession, supplier_id: int) -> Supplier:
     return supplier
 
 
-async def list_suppliers(session: AsyncSession, active_only: bool = True) -> list[Supplier]:
-    query = select(Supplier).order_by(Supplier.name)
+async def list_suppliers(session: AsyncSession, active_only: bool = True) -> list[dict]:
+    query = (
+        select(
+            Supplier,
+            func.count(Invoice.id).label("invoice_count"),
+            func.coalesce(func.sum(Invoice.total), Decimal("0")).label("total_spend"),
+        )
+        .outerjoin(Invoice, Invoice.supplier_id == Supplier.id)
+        .group_by(Supplier.id)
+        .order_by(Supplier.name)
+    )
     if active_only:
         query = query.where(Supplier.active)
-    return list((await session.scalars(query)).all())
+    rows = (await session.execute(query)).all()
+    return [
+        {
+            **scalar_dict(supplier, exclude=()),
+            "invoice_count": invoice_count,
+            "total_spend": total_spend,
+            "on_time_rate": None,
+            "price_increase_count": None,
+        }
+        for supplier, invoice_count, total_spend in rows
+    ]
 
 
 async def create_supplier(session: AsyncSession, payload) -> Supplier:

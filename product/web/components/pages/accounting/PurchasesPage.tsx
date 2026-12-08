@@ -246,8 +246,8 @@ export default function PurchasesPage() {
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <MetricTile label="Spend" value={money(supplier.spend)} />
                 <MetricTile label="Invoices" value={`${supplier.invoices}`} />
-                <MetricTile label="On time" value={`${supplier.onTime}%`} tone={supplier.onTime >= 90 ? "emerald" : "amber"} />
-                <MetricTile label="Increases" value={`${supplier.priceIncreases}`} tone={supplier.priceIncreases ? "rose" : "emerald"} />
+                <MetricTile label="On time" value={supplier.onTime === null ? "—" : `${supplier.onTime}%`} tone={supplier.onTime !== null && supplier.onTime >= 90 ? "emerald" : "amber"} />
+                <MetricTile label="Increases" value={supplier.priceIncreases === null ? "—" : `${supplier.priceIncreases}`} tone={supplier.priceIncreases ? "rose" : "emerald"} />
               </div>
             </div>
           ))}
@@ -280,7 +280,7 @@ export default function PurchasesPage() {
             <div className="grid grid-cols-3 gap-3 pt-1">
               <MetricTile label="Spend" value={money(accountingSuppliers.reduce((sum, supplier) => sum + supplier.spend, 0))} />
               <MetricTile label="Items" value={`${supplierItems.length}`} />
-              <MetricTile label="Increases" value={`${accountingSuppliers.reduce((sum, supplier) => sum + supplier.priceIncreases, 0)}`} tone="rose" />
+              <MetricTile label="Increases" value={accountingSuppliers.every((supplier) => supplier.priceIncreases === null) ? "—" : `${accountingSuppliers.reduce((sum, supplier) => sum + (supplier.priceIncreases ?? 0), 0)}`} tone="rose" />
             </div>
           </Panel>
         </div>

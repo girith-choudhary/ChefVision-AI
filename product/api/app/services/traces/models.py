@@ -12,7 +12,7 @@ class AIConversation(Base):
     __tablename__ = "ai_conversations"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    channel: Mapped[str] = mapped_column(String(12), default="chat")
+    channel: Mapped[str] = mapped_column(String(40), default="chat")
     title: Mapped[str | None] = mapped_column(Text)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

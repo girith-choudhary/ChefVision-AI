@@ -42,6 +42,7 @@ class Item(Base):
     name: Mapped[str]
     category: Mapped[str]
     base_unit: Mapped[str]
+    description: Mapped[str | None]
     active: Mapped[bool] = mapped_column(default=True)
 
 
@@ -148,6 +149,7 @@ class InvoiceItem(Base):
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id"))
     purchase_order_item_id: Mapped[int | None] = mapped_column(ForeignKey("purchase_order_items.id"))
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    unit: Mapped[str] = mapped_column(String(24), default="ea")
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     line_total: Mapped[Decimal] = mapped_column(Numeric(18, 2))
     currency: Mapped[str] = mapped_column(String(3), default="USD")

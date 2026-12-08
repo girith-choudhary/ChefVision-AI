@@ -10,10 +10,10 @@ from app.services.traces import service as trace_service
 from app.services.traces.service import ChatTraceContext, SpanContext
 from app.services.assistant.tool_registry import (
     build_tools,
-    combined_render_ui,
     execute_tool,
     tool_result_context,
 )
+from app.services.assistant.visual_ui import build_visual_ui
 
 @dataclass(frozen=True)
 class Provider:
@@ -388,7 +388,14 @@ async def stream_chat(
             elif kind == "final":
                 reply = text
         yield _step("working", "Working on it", "done")
-        render_ui = combined_render_ui(tool_results)
+        yield _sse({"visual_ui_generating": True})
+        render_ui = await build_visual_ui(
+            message,
+            reply,
+            tool_results,
+            session,
+            trace_context,
+        )
         trace_id = await trace_service.finish_chat_turn(
             session,
             trace_context,

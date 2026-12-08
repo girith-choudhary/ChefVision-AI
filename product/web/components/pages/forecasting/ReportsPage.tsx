@@ -10,7 +10,6 @@ import { Line, LineChart } from "@/components/charts/line-chart";
 import Bar from "@/components/charts/bar";
 import BarChart from "@/components/charts/bar-chart";
 import { BarXAxis } from "@/components/charts/bar-x-axis";
-import { BarYAxis } from "@/components/charts/bar-y-axis";
 import { PageHeader, StatusBadge, type Tone } from "../../shared/ui";
 import {
   aiPrompts,
@@ -399,10 +398,14 @@ export default function FinancialReportsPage() {
             </Panel>
 
             <Panel title="Contribution margin" className="xl:col-span-5">
-              <BarChart aspectRatio="16 / 7" data={dishPerformance} margin={{ top: 24, right: 24, bottom: 24, left: 24 }}>
+              <BarChart
+                aspectRatio="16 / 7"
+                data={dishPerformance}
+                xDataKey="dish"
+                margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
+              >
                 <Bar dataKey="contribution" fill="var(--chart-1)" lineCap="round" showValue valueLabelFormatter={(value) => `$${value}`} />
                 <BarXAxis />
-                <BarYAxis />
                 <ChartTooltip />
               </BarChart>
             </Panel>

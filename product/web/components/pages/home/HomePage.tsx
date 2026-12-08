@@ -40,6 +40,7 @@ async function requestChatStream(
   onStep: (step: { id: string; label: string; status: "running" | "done" | "error"; detail?: string[] }) => void,
   onToolCall: (call: ToolCallItem) => void,
   onToolResult: (id: string, state: "output-available" | "output-error", result?: string, error?: string) => void,
+  onVisualGenerating: () => void,
 ): Promise<{ ui: UINode; sources: ChatSource[] }> {
   const res = await fetch(`${API_URL}/assistant/chat/stream`, {
     method: "POST",
@@ -81,6 +82,10 @@ async function requestChatStream(
     const value = event as Record<string, unknown>;
 
     if (typeof value.error === "string") throw new Error(value.error);
+    if (value.visual_ui_generating === true) {
+      onVisualGenerating();
+      return false;
+    }
     if (typeof value.delta === "string") {
       text += value.delta;
       onDelta(text);
@@ -170,7 +175,17 @@ async function requestChatStream(
         if (handleEvent(lines[0].slice(6).trim())) {
           reader.cancel().catch(() => {});
           if (!completed) throw new Error("Assistant stream ended without [DONE]");
-          return { ui: renderUi ?? { component: "Text", content: text, size: "sm" }, sources };
+        return {
+          ui: renderUi ? {
+            component: "Stack",
+            direction: "col",
+            children: [
+              { component: "Text", content: text, size: "sm" },
+              renderUi,
+            ],
+          } : { component: "Text", content: text, size: "sm" },
+          sources,
+        };
         }
       }
     }
@@ -181,7 +196,6 @@ async function requestChatStream(
 
 async function requestAssistantUpload(file: File) {
   const body = new FormData();
-  body.append("restaurant_id", "1");
   body.append("file", file, file.name);
   const response = await fetch(`${API_URL}/assistant/upload`, {
     method: "POST",
@@ -298,6 +312,7 @@ export default function HomePage() {
   const [pendingText, setPendingText] = useState("");
   const [pendingCalls, setPendingCalls] = useState<ToolCallItem[]>([]);
   const [pendingSteps, setPendingSteps] = useState<{ id: string; label: string; status: "running" | "done" | "error"; detail?: string[] }[]>([]);
+  const [pendingVisual, setPendingVisual] = useState(false);
   const [listening, setListening] = useState(false);
   const [queue, setQueue] = useState<string[]>([]);
   const nextIdRef = useRef(0);
@@ -320,6 +335,7 @@ export default function HomePage() {
     setPendingText("");
     setPendingCalls([]);
     setPendingSteps([]);
+    setPendingVisual(false);
   };
 
   const finishVoiceExchange = (content: string, tone: "default" | "danger" = "default") => {
@@ -356,6 +372,7 @@ export default function HomePage() {
     setPendingText("");
     setPendingCalls([]);
     setPendingSteps([]);
+    setPendingVisual(false);
   };
 
   const stopVoiceSession = () => {
@@ -453,6 +470,7 @@ export default function HomePage() {
     setPendingText("");
     setPendingCalls([]);
     setPendingSteps([]);
+    setPendingVisual(false);
     nextIdRef.current += 1;
     const id = nextIdRef.current;
     const calls: ToolCallItem[] = [];
@@ -470,6 +488,7 @@ export default function HomePage() {
       ]);
       setThinking(false);
       setPendingPrompt(null);
+      setPendingVisual(false);
     };
     const pushDelta = (text: string) => {
       setPendingText(text);
@@ -520,6 +539,7 @@ export default function HomePage() {
           };
           setPendingCalls([...calls]);
         },
+        () => setPendingVisual(true),
       );
       appendExchange(ui, sources);
     } catch (error) {
@@ -582,10 +602,27 @@ export default function HomePage() {
                       <ChatToolCalls calls={pendingCalls} thinking />
                     ) : null}
                     {pendingText ? (
-                      <div className="max-w-full text-sm text-slate-800">
-                        <MarkdownText content={pendingText} />
+                      <div className="max-w-full space-y-3">
+                        <div className="text-sm text-slate-800">
+                          <MarkdownText content={pendingText} />
+                        </div>
+                        {pendingVisual ? (
+                          <div className="w-full rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+                            <div className="flex items-center justify-between">
+                              <div className="h-3 w-28 animate-pulse rounded-full bg-slate-100" />
+                              <div className="h-3 w-16 animate-pulse rounded-full bg-slate-100" />
+                            </div>
+                            <div className="mt-5 h-32 overflow-hidden rounded-xl">
+                              <div className="h-full w-full animate-pulse bg-gradient-to-r from-slate-50 via-slate-100 to-slate-50" />
+                            </div>
+                            <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
+                              <Sparkles aria-hidden="true" className="size-3.5 text-slate-400" />
+                              Generating visual…
+                            </div>
+                          </div>
+                        ) : null}
                       </div>
-                    ) : (
+                    ) : pendingVisual ? null : (
                       <ChatLoading steps={pendingSteps} />
                     )}
                   </>

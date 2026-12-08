@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "../../../lib/api";
 import type { Invoice, InvoiceLine, Supplier } from "./data";
 
@@ -12,6 +12,9 @@ type ApiInvoiceLine = {
   unit_cost: number;
   line_total: number;
   item_name: string | null;
+  category: string | null;
+  unit: string | null;
+  previous_unit_cost: number | null;
 };
 
 type ApiInvoiceBase = {
@@ -26,6 +29,9 @@ type ApiInvoiceBase = {
   tax: number;
   total: number;
   supplier_name: string | null;
+  purchase_order_id: number | null;
+  purchase_order_number: string | null;
+  notes: string | null;
 };
 
 type ApiInvoice = ApiInvoiceBase;
@@ -35,6 +41,12 @@ type ApiInvoiceDetail = {
   lines: ApiInvoiceLine[];
   supplier?: { id: number; name: string; email?: string | null; phone?: string | null };
   paid_amount?: number;
+  document?: {
+    filename: string | null;
+    content_type: string | null;
+    classification: string | null;
+    classification_confidence: number | null;
+  } | null;
 };
 
 type ApiSupplier = {
@@ -43,32 +55,43 @@ type ApiSupplier = {
   email: string | null;
   phone: string | null;
   active: boolean;
+  invoice_count: number;
+  total_spend: number;
+  on_time_rate: number | null;
+  price_increase_count: number | null;
 };
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 function mapStatus(raw: string): Invoice["status"] {
+  if (raw === "received") return "Needs review";
   if (raw === "Needs review") return "Needs review";
   if (raw === "approved") return "Approved";
   if (raw === "Published") return "Published";
   return "Paid";
 }
 
-function mapInvoice(raw: ApiInvoice, lines: ApiInvoiceLine[]): Invoice {
+function mapInvoice(raw: ApiInvoice, lines: ApiInvoiceLine[], detail?: ApiInvoiceDetail): Invoice {
   const invoiceLines: InvoiceLine[] = lines.map((line) => ({
     supplierSku: `ITEM-${line.item_id}`,
     supplierItem: line.item_name ?? `Item ${line.item_id}`,
     ingredient: line.item_name ?? null,
-    confidence: 100,
     quantity: line.quantity,
-    unit: "ea",
+    unit: line.unit ?? "ea",
     unitPrice: line.unit_cost,
-    previousUnitPrice: line.unit_cost,
+    previousUnitPrice: line.previous_unit_cost,
     total: line.line_total,
-    category: "Uncategorized",
+    category: line.category ?? "—",
     charge: "Goods",
     priceHistory: [{ date: "Current", unitPrice: line.unit_cost }],
   }));
+  const categorySummary = Object.entries(
+    invoiceLines.reduce<Record<string, number>>((groups, line) => {
+      const category = line.category;
+      groups[category] = (groups[category] ?? 0) + line.total;
+      return groups;
+    }, {})
+  ).map(([category, amount]) => ({ category, amount }));
 
   return {
     id: String(raw.id ?? raw.invoice_number ?? Math.random()),
@@ -76,16 +99,18 @@ function mapInvoice(raw: ApiInvoice, lines: ApiInvoiceLine[]): Invoice {
     supplier: raw.supplier_name ?? "Unknown",
     date: raw.invoice_date,
     due: raw.due_date ?? "—",
-    source: "PDF",
+    source: detail?.document?.content_type?.includes("pdf") ? "PDF" : detail?.document ? "Integration" : "—",
     status: mapStatus(raw.status),
-    extraction: 100,
-    purchaseOrder: null,
+    extraction: detail?.document?.classification_confidence == null ? null : detail.document.classification_confidence * 100,
+    purchaseOrder: raw.purchase_order_number ?? (raw.purchase_order_id ? `PO-${raw.purchase_order_id}` : null),
     accountingSystem: "—",
+    notes: raw.notes,
     subtotal: raw.subtotal,
     tax: raw.tax,
     delivery: 0,
     total: raw.total,
-    categorySummary: [],
+    paidAmount: detail?.paid_amount ?? 0,
+    categorySummary,
     lines: invoiceLines,
   };
 }
@@ -96,19 +121,24 @@ function mapSupplier(raw: ApiSupplier): Supplier {
     name: raw.name,
     terms: "—",
     contact: raw.email ?? raw.phone ?? "—",
-    ordering: "Email",
-    invoices: 0,
-    spend: 0,
-    onTime: 0,
-    priceIncreases: 0,
+    ordering: raw.email ? "Email" : "—",
+    invoices: raw.invoice_count,
+    spend: Number(raw.total_spend),
+    onTime: raw.on_time_rate,
+    priceIncreases: raw.price_increase_count,
   };
 }
 
-export function useAccountingData(restaurantId: number = 1) {
+export function useAccountingData() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshToken, setRefreshToken] = useState(0);
+
+  const refresh = useCallback(() => {
+    setRefreshToken((current) => current + 1);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -117,7 +147,7 @@ export function useAccountingData(restaurantId: number = 1) {
       setError(null);
       try {
         const [rawInvoices, rawSuppliers] = await Promise.all([
-          apiGet<ApiInvoice[]>(`/accounting/invoices?restaurant_id=${restaurantId}`),
+          apiGet<ApiInvoice[]>("/accounting/invoices"),
           apiGet<ApiSupplier[]>(`/accounting/suppliers`),
         ]);
         if (cancelled) return;
@@ -133,7 +163,7 @@ export function useAccountingData(restaurantId: number = 1) {
 
         setInvoices(
           invoiceDetails.map((detail) =>
-            mapInvoice(detail.invoice, detail.lines ?? []),
+            mapInvoice(detail.invoice, detail.lines ?? [], detail),
           ),
         );
         setSuppliers(rawSuppliers.map(mapSupplier));
@@ -147,7 +177,7 @@ export function useAccountingData(restaurantId: number = 1) {
     };
     void load();
     return () => { cancelled = true; };
-  }, [restaurantId]);
+  }, [refreshToken]);
 
-  return { invoices, suppliers, loading, error };
+  return { invoices, suppliers, loading, error, refresh };
 }

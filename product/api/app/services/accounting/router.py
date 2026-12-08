@@ -35,7 +35,7 @@ async def get_accounting_status():
 @router.get("/suppliers")
 @ai_tool(description="List vendors used by accounting", name="list_suppliers")
 async def list_suppliers(active_only: bool = True, session: AsyncSession = Depends(get_session)):
-    return [common.scalar_dict(supplier, exclude=()) for supplier in await common.list_suppliers(session, active_only)]
+    return await common.list_suppliers(session, active_only)
 
 
 @router.post("/suppliers")
@@ -88,8 +88,8 @@ async def extract_invoice(file: UploadFile = File(...)):
 @router.post("/documents/upload")
 @ai_tool(description="Classify and parse an uploaded accounting document into an invoice or purchase order", name="upload_accounting_document")
 async def upload_accounting_document(
-    restaurant_id: int = Form(...),
     file: UploadFile = File(...),
+    restaurant_id: int = Depends(get_current_restaurant_id),
     session: AsyncSession = Depends(get_session),
 ):
     return await ingest_accounting_document(session, restaurant_id=restaurant_id, upload=file)
@@ -97,8 +97,8 @@ async def upload_accounting_document(
 
 @router.post("/documents/upload/stream")
 async def upload_accounting_document_stream(
-    restaurant_id: int = Form(...),
     file: UploadFile = File(...),
+    restaurant_id: int = Depends(get_current_restaurant_id),
     session: AsyncSession = Depends(get_session),
 ):
     """Streaming upload that emits SSE progress events for each pipeline step."""
@@ -129,7 +129,7 @@ async def upload_invoice(
 @router.get("/invoices")
 @ai_tool(description="List invoice history", name="list_invoices")
 async def list_invoices(
-    restaurant_id: int,
+    restaurant_id: int = Depends(get_current_restaurant_id),
     supplier_id: int | None = None,
     session: AsyncSession = Depends(get_session),
 ):
