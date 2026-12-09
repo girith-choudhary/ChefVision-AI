@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PromptAttachment } from "@/components/kokonutui/ai-prompt";
 import type { ToolCallItem } from "@/components/kokonutui/ai-tool-calls";
 import type { ChatSource } from "./chat-parts";
-import type { UINode } from "../ask/ui-node";
+import { isUINode, type UINode } from "../ask/ui-node";
 import { AssistantVoiceClient, type AssistantVoiceState } from "@/lib/assistant-voice";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
@@ -36,6 +36,7 @@ export type ChatExchange = {
 
 async function requestChatStream(
   message: string,
+  pageId: string,
   onDelta: (text: string) => void,
   onStep: (step: ChatStep) => void,
   onToolCall: (call: ToolCallItem) => void,
@@ -45,7 +46,7 @@ async function requestChatStream(
   const res = await fetch(`${API_URL}/assistant/chat/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, page_id: pageId === "home" ? "all" : pageId }),
   });
   if (!res.ok || !res.body) {
     let detail = `API responded ${res.status}`;
@@ -63,6 +64,7 @@ async function requestChatStream(
   let renderUi: UINode | null = null;
   let sources: ChatSource[] = [];
   let completed = false;
+  let hasVisualUi = false;
 
   const handleEvent = (raw: string): boolean => {
     if (raw === "[DONE]") {
@@ -151,6 +153,15 @@ async function requestChatStream(
       }
       return false;
     }
+    if (value.done === true) {
+      if (isUINode(value.render_ui)) {
+        renderUi = value.render_ui;
+        hasVisualUi = true;
+      } else if (typeof value.reply === "string" && value.reply.trim()) {
+        renderUi = { component: "Text", content: value.reply, size: "sm" };
+      }
+      return true;
+    }
     return false;
   };
 
@@ -169,14 +180,17 @@ async function requestChatStream(
             throw new Error("Assistant stream ended without UI");
           }
           return {
-            ui: text ? {
-              component: "Stack",
-              direction: "col",
-              children: [
-                { component: "Text", content: text, size: "sm" },
-                renderUi,
-              ],
-            } : renderUi,
+            ui:
+              hasVisualUi && text
+                ? {
+                    component: "Stack",
+                    direction: "col",
+                    children: [
+                      { component: "Text", content: text, size: "sm" },
+                      renderUi,
+                    ],
+                  }
+                : renderUi,
             sources,
           };
         }
@@ -203,7 +217,7 @@ async function requestAssistantUpload(file: File) {
   return payload as UploadedDocumentResult;
 }
 
-export function useChatSession() {
+export function useChatSession(activePage = "home") {
   const [exchanges, setExchanges] = useState<ChatExchange[]>([]);
   const [thinking, setThinking] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<{ prompt: string; attachments: PromptAttachment[] } | null>(null);
@@ -371,6 +385,7 @@ export function useChatSession() {
     try {
       const { ui, sources } = await requestChatStream(
         value + documentContext,
+        activePage,
         setPendingText,
         (step) => setPendingSteps((current) => [...current.filter((item) => item.id !== step.id), step]),
         (call) => {

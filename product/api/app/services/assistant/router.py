@@ -8,6 +8,7 @@ from app.services.accounting.document_ingestion import ingest_accounting_documen
 from app.services.assistant.ai_tool import ai_tool
 from app.services.assistant import tools
 from app.services.assistant.tool_registry import register_router
+from app.services.assistant.tool_registry import ChatPageId
 from app.services.assistant.voice import voice_session
 
 router = APIRouter(tags=["assistant"])
@@ -15,6 +16,10 @@ router = APIRouter(tags=["assistant"])
 
 class ChatIn(BaseModel):
     message: str
+
+
+class ChatStreamIn(ChatIn):
+    page_id: ChatPageId | None = None
 
 
 @router.post("/chat")
@@ -26,13 +31,18 @@ async def chat(payload: ChatIn, session: AsyncSession = Depends(get_session)):
 @router.post("/chat/stream")
 @ai_tool(description="Stream an assistant response for a restaurant question", name="chat_stream")
 async def chat_stream(
-    payload: ChatIn,
+    payload: ChatStreamIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
     """SSE stream: `data: {"delta": ...}` chunks, then `data: {"done": true, ...}`."""
     return StreamingResponse(
-        tools.stream_chat(payload.message, session, app=request.app),
+        tools.stream_chat(
+            payload.message,
+            session,
+            app=request.app,
+            page_id=payload.page_id or "all",
+        ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

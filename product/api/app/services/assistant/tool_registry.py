@@ -6,7 +6,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, FastAPI
@@ -41,6 +41,46 @@ REGISTERED_ROUTERS: list[APIRouter] = [
     llm_kernel_router,
     llm_decision_router,
 ]
+
+ChatPageId = Literal[
+    "all",
+    "home",
+    "inventory.stock",
+    "inventory.checklist",
+    "inventory.equipment",
+    "accounting",
+    "menu.items",
+    "menu.cost",
+    "forecasting.reports",
+    "timesheet.clock",
+    "timesheet.schedule",
+    "data.db",
+    "data.traces",
+    "data.uptime",
+    "data.engine",
+    "settings.users",
+    "settings.permissions",
+]
+
+PAGE_ID_TOOL_TAGS: dict[ChatPageId, set[str] | None] = {
+    "all": None,
+    "home": None,
+    "inventory.stock": {"inventory"},
+    "inventory.checklist": {"inventory"},
+    "inventory.equipment": {"inventory"},
+    "accounting": {"accounting"},
+    "menu.items": {"menu"},
+    "menu.cost": {"menu"},
+    "forecasting.reports": {"forecasting"},
+    "timesheet.clock": {"timesheet"},
+    "timesheet.schedule": {"timesheet"},
+    "data.db": {"data"},
+    "data.traces": {"data", "traces"},
+    "data.uptime": {"data", "system"},
+    "data.engine": {"data", "llm-kernel", "llm-decision"},
+    "settings.users": set(),
+    "settings.permissions": set(),
+}
 
 
 def _router_endpoints(router: APIRouter) -> set[Callable[..., object]]:
@@ -144,11 +184,16 @@ def _candidate_routes(app: FastAPI):
     return openapi
 
 
-def build_tools(app: FastAPI) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+def build_tools(
+    app: FastAPI,
+    *,
+    page_id: ChatPageId | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """Build tools from explicitly enabled endpoints marked with `@ai_tool`."""
     openapi = app.openapi()
     definitions: list[dict[str, Any]] = []
     registry: dict[str, dict[str, Any]] = {}
+    allowed_tags = PAGE_ID_TOOL_TAGS.get(page_id or "all")
 
     for route in app.routes:
         effective_route_contexts = getattr(route, "effective_route_contexts", None)
@@ -164,6 +209,8 @@ def build_tools(app: FastAPI) -> tuple[list[dict[str, Any]], dict[str, dict[str,
             if not metadata:
                 continue
             if endpoint not in ENABLED_AI_TOOLS:
+                continue
+            if allowed_tags is not None and not allowed_tags.intersection(candidate.tags or ()):
                 continue
 
             path = candidate.path

@@ -1250,7 +1250,6 @@ export default function AI_Prompt({
           )}
 
           <div className="flex items-center gap-1 px-2.5 pt-1 pb-1.5 sm:pb-2.5">
-            {leadingControl}
             <button
               aria-expanded={addMode}
               aria-label={addMode ? "Close add data view" : "Add data"}
@@ -1282,6 +1281,7 @@ export default function AI_Prompt({
                 <Mic aria-hidden="true" className="size-4" />
               </button>
             )}
+            {leadingControl}
             <div className="flex-1" />
             <SendButton
               canSend={canSend}

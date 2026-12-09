@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.traces import service as trace_service
 from app.services.traces.service import ChatTraceContext, SpanContext
 from app.services.assistant.tool_registry import (
+    ChatPageId,
     build_tools,
     execute_tool,
     tool_result_context,
@@ -168,14 +169,18 @@ async def select_tools(
     message: str,
     tools: list[dict[str, Any]],
     *,
+    page_id: ChatPageId | None = None,
     session: AsyncSession | None = None,
     trace_context: ChatTraceContext | None = None,
 ) -> list[tuple[str, dict[str, Any]]]:
     """Ask the provider to choose every service tool needed for the request."""
+    if not tools:
+        return []
+
     selection_message = (
         f"{message}\n\n"
         "This request is about restaurant operations. Act as a restaurant operator or manager. "
-        "Assess all registered tools and call at least one; call every relevant tool area. "
+        "Assess the registered tools provided for this request and call at least one; call every relevant tool area. "
         "Do not reply directly and do not ask what operations means."
     )
     headers, payload = _provider_request(
@@ -187,8 +192,9 @@ async def select_tools(
             "You are a restaurant operator or manager answering as AskCarmel. "
             "Your task is to use the registered service tools and give the user all useful restaurant information. "
             "Every request means restaurant operations unless the user explicitly asks about another subject. "
-            "First assess every registered tool area—sales, stock, inventory, labor, invoices, purchasing, menu, forecasting, and checklists—for facts that could contribute. "
-            "For restaurant requests, call at least one tool. For broad requests, call every relevant tool area. "
+            "First assess every provided tool area for facts that could contribute. "
+            "For restaurant requests, call at least one tool. For broad requests, call every relevant provided tool area. "
+            f"The current workspace page is {page_id or 'all'}; use only the provided tools. "
             "If different areas are needed, call each tool once. "
             "Use current-year and current-week dates for unspecified ranges. "
             "Never say you lack live access and never ask the user whether they mean restaurant operations."
@@ -286,6 +292,7 @@ async def stream_chat(
     session: AsyncSession | None = None,
     provider: Provider = DEFAULT_PROVIDER,
     app: Any = None,
+    page_id: ChatPageId | None = None,
 ):
     """Downstream 2 — SSE: wrap the same upstream in `data: {...}` events.
 
@@ -305,11 +312,12 @@ async def stream_chat(
         tool_call_id_base = f"tool_{time.time_ns()}"
 
         if app is not None:
-            definitions, registry = build_tools(app)
+            definitions, registry = build_tools(app, page_id=page_id)
             selected_tools = await select_tools(
                 provider,
                 message,
                 definitions,
+                page_id=page_id,
                 session=session,
                 trace_context=trace_context,
             )
