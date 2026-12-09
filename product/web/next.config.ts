@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  devIndicators: false,
   outputFileTracingRoot: path.resolve(path.dirname(fileURLToPath(import.meta.url))),
 };
 

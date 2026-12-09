@@ -1,10 +1,28 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "ChefVision AI · Back-of-House CRM",
   description:
     "The ChefVision AI back-of-house workspace for supplier intelligence, invoice review, inventory health, and smart purchasing.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  // Let the page paint into the status-bar / home-indicator areas when run
+  // standalone (added to the Home Screen); safe-area env() insets keep
+  // content clear of them. In regular Safari these insets are 0.
+  viewportFit: "cover",
+  // The app is light-only. Without this, iOS dark mode paints the
+  // home-indicator strip / canvas behind the page black (visible when
+  // Safari's toolbar collapses while scrolled).
+  colorScheme: "light",
+  themeColor: "#f5f5f5",
 };
 
 export default function RootLayout({
@@ -20,7 +38,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen font-sans text-slate-800 antialiased">{children}</body>
+    <body className="font-sans text-slate-800 antialiased">{children}</body>
     </html>
   );
 }

@@ -74,6 +74,8 @@ export interface PromptModel {
 }
 
 interface AIPromptProps {
+  /** Stable ID prefix for forms rendered during SSR and hydration. */
+  instanceId?: string;
   models?: PromptModel[];
   /** Name of the model selected at first. */
   defaultModel?: string;
@@ -119,6 +121,8 @@ interface AIPromptProps {
   listening?: boolean;
   /** Called when the user presses the stop button during listening. */
   onListeningStop?: () => void;
+  /** Optional control rendered before the add-data and microphone buttons. */
+  leadingControl?: ReactNode;
   className?: string;
 }
 
@@ -873,6 +877,7 @@ function EffortMenu({
 }
 
 export default function AI_Prompt({
+  instanceId,
   models = DEFAULT_MODELS,
   defaultModel = "Claude Sonnet 5.5",
   placeholder = "Ask anything. Type / for commands",
@@ -885,6 +890,7 @@ export default function AI_Prompt({
   onMicClick,
   listening = false,
   onListeningStop,
+  leadingControl,
   commands = DEFAULT_COMMANDS,
   className,
 }: AIPromptProps) {
@@ -892,7 +898,7 @@ export default function AI_Prompt({
   const [command, setCommand] = useState<PromptCommand | null>(null);
   const [menuIndex, setMenuIndex] = useState(0);
   const [menuDismissed, setMenuDismissed] = useState(false);
-  const menuId = useId();
+  const generatedMenuId = useId();
   const [attachments, setAttachments] = useState<PromptAttachment[]>([]);
   const [addMode, setAddMode] = useState(false);
   const [responding, setResponding] = useState(false);
@@ -913,7 +919,9 @@ export default function AI_Prompt({
   );
   const currentModel = models.find((m) => m.name === selectedModel);
   const [effort, setEffort] = useState(() => startEffort(currentModel));
-  const textareaId = useId();
+  const generatedTextareaId = useId();
+  const menuId = instanceId ? `${instanceId}-menu` : generatedMenuId;
+  const textareaId = instanceId ?? generatedTextareaId;
   const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -1094,7 +1102,7 @@ export default function AI_Prompt({
   const hasTray = attachments.length > 0 || command !== null;
 
   return (
-    <div className={cn("w-full max-w-lg py-4", className)}>
+    <div className={cn("w-full max-w-lg", className)}>
       <div className="rounded-[22px] bg-black/[0.04] p-1 dark:bg-white/[0.04]">
         {headerText && (
           <PromoHeader
@@ -1116,7 +1124,7 @@ export default function AI_Prompt({
         <div
           className={cn(
             "relative flex flex-col rounded-[18px] bg-white ring-1 ring-black/[0.08] dark:bg-zinc-900 dark:ring-white/10",
-            "shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_20px_-10px_rgb(0_0_0/0.12)]",
+            "shadow-none",
             "transition-shadow duration-150 has-[textarea:focus-visible]:ring-black/20 dark:has-[textarea:focus-visible]:ring-white/25",
             isDragging && "ring-blue-500/60 dark:ring-blue-400/60"
           )}
@@ -1241,7 +1249,8 @@ export default function AI_Prompt({
           />
           )}
 
-          <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
+          <div className="flex items-center gap-1 px-2.5 pt-1 pb-1.5 sm:pb-2.5">
+            {leadingControl}
             <button
               aria-expanded={addMode}
               aria-label={addMode ? "Close add data view" : "Add data"}

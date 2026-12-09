@@ -2,8 +2,14 @@
 
 /* The app is light-only: `dark:` variants (used by the Kokonut UI components)
    must never fire from the OS preference — only with an explicit `.dark`
-   ancestor class, which the app never sets. */
+   ancestor class, which the app never sets. Declaring the light scheme here
+   also keeps iOS dark mode from painting the canvas / home-indicator strip
+   behind the page black. */
 @custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+}
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -20,16 +26,22 @@
   --color-brand-800: #065f46;
   --color-brand-accent: #00dc82;
 
-  /* App shell theming: chrome = base layer (sidebar, top bar, gaps around
-     the content card); surface = the main content card. Swap these two
-     values to flip the shell's color scheme. */
-  --color-chrome: rgba(245, 245, 245, 0.8);
+  /* App shell theming: chrome = full-screen workspace background;
+     surface = content cards shown above it. */
+  --color-chrome: #ffffff;
   --color-surface: #ffffff;
 }
 
+/* Pin the canvas on the root too: iOS paints every region the page covers
+   (safe-area strips, toolbar-collapse, rubber-band overscroll) from the root
+   background, so it must be light even in OS dark mode. */
+html,
 body {
   background-color: #ffffff;
-  overflow-x: hidden;
+}
+
+body {
+  overflow-x: clip;
 }
 
 .app-scrollbar {
