@@ -98,31 +98,26 @@ export const RingLabels = memo(function RingLabels({
   format,
   colorByRing = false,
   color = ringCssVars.label,
-  fontSize: fontSizeProp,
   offset: offsetProp,
 }: RingLabelsProps) {
   const {
     data,
     startAngle,
     endAngle,
-    strokeWidth,
-    ringGap,
     getRingRadii,
     getColor,
     geometryScrubbing,
   } = useRingStable();
   const reducedMotion = useReducedMotion() ?? false;
 
-  const fontSize =
-    fontSizeProp ?? Math.min(12, Math.max(9, (strokeWidth + ringGap) * 0.6));
   const layout = arcStartLabelLayout(
     startAngle,
     endAngle,
-    offsetProp ?? fontSize * 0.6
+    offsetProp ?? 9.6
   );
 
   return (
-    <g className="font-mono" fontSize={fontSize} pointerEvents="none">
+    <g className="font-mono" fontSize="var(--app-font-size)" pointerEvents="none">
       {data.map((ring, index) => {
         const { innerRadius, outerRadius } = getRingRadii(index);
         const { x, y, transform } = layout.position(

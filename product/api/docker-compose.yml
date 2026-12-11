@@ -1,11 +1,48 @@
 # ChefVision product API - FastAPI microservices (structure only).
 # Each service builds from the same image recipe: infra/docker/service.Dockerfile.
 
-service: &default
+x-service: &default
   env_file: .env
   restart: unless-stopped
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: temporal
+      POSTGRES_DB: temporal
+    volumes:
+      - temporal-postgres:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  temporal:
+    image: temporalio/auto-setup:1.25.2
+    depends_on: [postgres]
+    environment:
+      DB: postgres12
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: temporal
+    ports: ["7233:7233"]
+
+  temporal-ui:
+    image: temporalio/ui:2.31.2
+    depends_on: [temporal]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    ports: ["8088:8080"]
+
   gateway:
     <<: *default
     build:
@@ -13,6 +50,14 @@ services:
       dockerfile: infra/docker/service.Dockerfile
       args: { SERVICE_NAME: gateway }
     ports: ["8000:8000"]
+    environment:
+      AGENTS_RUNTIME_ENABLED: "true"
+      AGENTS_TEMPORAL_ENABLED: "true"
+      AGENTS_RABBIT_CONSUMER_ENABLED: "true"
+      AGENTS_SCHEDULER_ENABLED: "true"
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      TEMPORAL_HOST: temporal:7233
 
   auth:
     <<: *default
@@ -53,3 +98,8 @@ services:
       dockerfile: infra/docker/service.Dockerfile
       args: { SERVICE_NAME: inventory }
     ports: ["8105:8000"]
+
+volumes:
+  temporal-postgres:
+  redis-data:
+  rabbitmq-data:

@@ -324,7 +324,7 @@ export default function AIToolCalls({
         data-state={finished ? "done" : "running"}
       >
         {shownPrompt ? (
-          <p className="max-w-[85%] self-end text-pretty rounded-2xl rounded-br-md bg-zinc-100 px-3.5 py-2 text-[14px] text-zinc-800 leading-snug dark:bg-zinc-800 dark:text-zinc-100">
+          <p className="max-w-[85%] self-end text-pretty rounded-2xl rounded-br-md bg-zinc-100 px-3.5 py-2 text-app text-zinc-800 leading-snug dark:bg-zinc-800 dark:text-zinc-100">
             {shownPrompt}
           </p>
         ) : null}
@@ -333,7 +333,7 @@ export default function AIToolCalls({
           <button
             aria-controls={listId}
             aria-expanded={open}
-            className="group flex h-7 items-center gap-2 rounded-md text-[13px] outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-400/50"
+            className="group flex h-7 items-center gap-2 rounded-md text-app outline-hidden focus-visible:ring-2 focus-visible:ring-zinc-400/50"
             disabled={!finished}
             onClick={() => setOpen((o) => !o)}
             type="button"
@@ -377,7 +377,7 @@ export default function AIToolCalls({
               </motion.span>
             </AnimatePresence>
             {total === undefined ? null : (
-              <span className="font-mono text-[11.5px] text-zinc-400 tabular-nums dark:text-zinc-500">
+              <span className="font-mono text-app text-zinc-400 tabular-nums dark:text-zinc-500">
                 {seconds(total)}
               </span>
             )}
@@ -422,7 +422,7 @@ export default function AIToolCalls({
           {answered && shownAnswer ? (
             <motion.div
               animate={{ opacity: 1, filter: "blur(0px)", y: 0 }}
-              className="text-pretty text-[15px] text-zinc-800 leading-7 dark:text-zinc-200"
+              className="text-pretty text-app text-zinc-800 leading-7 dark:text-zinc-200"
               initial={
                 doneAtMount ? false : { opacity: 0, filter: "blur(4px)", y: 4 }
               }
@@ -488,7 +488,7 @@ function CallRow({ call, elapsed }: { call: ToolCallItem; elapsed?: number }) {
       initial={{ height: 0, opacity: 0, filter: "blur(3px)" }}
       transition={{ duration: 0.3, ease: EASE_OUT }}
     >
-      <div className="flex h-8 items-center gap-2 text-[13px]">
+      <div className="flex h-8 items-center gap-2 text-app">
         <Icon
           aria-hidden="true"
           className={cn(
@@ -507,18 +507,18 @@ function CallRow({ call, elapsed }: { call: ToolCallItem; elapsed?: number }) {
           {running ? runningLabel(call) : (call.done ?? runningLabel(call))}
         </span>
         {call.detail ? (
-          <span className="min-w-0 truncate font-mono text-[11.5px] text-zinc-400 dark:text-zinc-500">
+          <span className="min-w-0 truncate font-mono text-app text-zinc-400 dark:text-zinc-500">
             {call.detail}
           </span>
         ) : null}
-        <span className="ml-auto shrink-0 pl-2 text-[12px] tabular-nums">
+        <span className="ml-auto shrink-0 pl-2 text-app tabular-nums">
           <AnimatePresence initial={false} mode="popLayout">
             <motion.span
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
               className={cn(
                 "block",
                 running &&
-                  "font-mono text-[11.5px] text-zinc-400 dark:text-zinc-500",
+                  "font-mono text-app text-zinc-400 dark:text-zinc-500",
                 !running && error && "text-rose-600 dark:text-rose-400",
                 !(running || error) && "text-zinc-600 dark:text-zinc-300"
               )}

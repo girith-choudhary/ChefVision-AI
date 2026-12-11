@@ -595,7 +595,7 @@ export default function UptimeCard({
                   <p className="flex flex-wrap items-center gap-2 text-sm">
                     <span
                       className={cn(
-                        "rounded-full px-2 py-0.5 font-medium text-[11px]",
+                        "rounded-full px-2 py-0.5 font-medium text-app",
                         incident.status === "down"
                           ? "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"
                           : "bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-200"

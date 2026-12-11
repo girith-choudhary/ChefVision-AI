@@ -99,7 +99,7 @@ export default function LaborPage() {
                     <td className="py-2.5 pr-3 text-right tabular-nums">{money(day.sales)}</td>
                     <td className="w-36 py-2.5 pr-4">
                       <Progress value={share} tone={share > 30 ? "rose" : "emerald"} />
-                      <p className="mt-1 text-[11px] tabular-nums text-slate-500">{share.toFixed(1)}%</p>
+                      <p className="mt-1 text-app tabular-nums text-slate-500">{share.toFixed(1)}%</p>
                     </td>
                   </tr>
                 );
@@ -114,7 +114,7 @@ export default function LaborPage() {
               <div key={system.system} className="flex items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-slate-900">{system.system}</p>
-                  <p className="text-[11px] text-slate-500">{system.lastImport} · {system.records} records</p>
+                  <p className="text-app text-slate-500">{system.lastImport} · {system.records} records</p>
                 </div>
                 <StatusChip label={system.status} />
               </div>

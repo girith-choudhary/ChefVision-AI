@@ -22,7 +22,7 @@ export const toneBar: Record<Tone, string> = {
 
 export function StatusBadge({ label, tone }: { label: string; tone: Tone }) {
   return (
-    <span className={`inline-flex rounded px-2 py-0.5 text-[10px] font-semibold ${toneText[tone]}`}>
+    <span className={`inline-flex rounded px-2 py-0.5 text-app font-semibold ${toneText[tone]}`}>
       {label}
     </span>
   );

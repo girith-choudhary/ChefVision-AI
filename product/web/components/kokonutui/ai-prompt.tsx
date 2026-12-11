@@ -321,7 +321,7 @@ function AttachmentChip({
         </span>
         <span
           className={cn(
-            "block text-[10px] leading-tight",
+            "block text-app leading-tight",
             destination === "system"
               ? "text-blue-600 dark:text-blue-400"
               : "text-black/50 dark:text-white/50"
@@ -429,7 +429,7 @@ function MatchedLabel({ label, query }: { label: string; query: string }) {
 
 function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-black/5 px-1 font-sans text-[10px] text-black/60 dark:bg-white/10 dark:text-white/60">
+    <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded bg-black/5 px-1 font-sans text-app text-black/60 dark:bg-white/10 dark:text-white/60">
       {children}
     </kbd>
   );
@@ -492,7 +492,7 @@ function CommandMenu({
           </div>
         ))}
       </div>
-      <div className="mt-1 flex items-center gap-3 border-black/5 border-t px-2 pt-1.5 pb-1 text-[11px] text-black/40 dark:border-white/5 dark:text-white/40">
+      <div className="mt-1 flex items-center gap-3 border-black/5 border-t px-2 pt-1.5 pb-1 text-app text-black/40 dark:border-white/5 dark:text-white/40">
         <span className="flex items-center gap-1">
           <Kbd>↑</Kbd>
           <Kbd>↓</Kbd>
@@ -717,11 +717,11 @@ const ghostButton = cn(
   "hover:bg-black/5 hover:text-black data-[state=open]:bg-black/5 data-[state=open]:text-black",
   "dark:data-[state=open]:bg-white/10 dark:data-[state=open]:text-white dark:hover:bg-white/10 dark:hover:text-white",
   "transition-[background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60"
+  "focus-visible:outline-none focus-visible:ring-0"
 );
 
 const menuPanel =
-  "origin-(--radix-dropdown-menu-content-transform-origin) rounded-xl border-black/10 p-1 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] dark:border-white/10 dark:bg-zinc-900";
+  "origin-(--radix-dropdown-menu-content-transform-origin) rounded-xl border-0 p-1 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.18)] dark:bg-zinc-900";
 
 function ModelMenu({
   models,
@@ -768,7 +768,7 @@ function ModelMenu({
         side="top"
         sideOffset={8}
       >
-        <DropdownMenuLabel className="px-2 pt-1.5 pb-1 font-normal text-[11px] text-black/40 dark:text-white/40">
+        <DropdownMenuLabel className="px-2 pt-1.5 pb-1 font-normal text-app text-black/40 dark:text-white/40">
           Model
         </DropdownMenuLabel>
         {models.map((model) => (
@@ -785,7 +785,7 @@ function ModelMenu({
                 {model.name}
               </span>
               {model.description && (
-                <span className="block truncate text-[11px] text-black/45 dark:text-white/45">
+                <span className="block truncate text-app text-black/45 dark:text-white/45">
                   {model.description}
                 </span>
               )}
@@ -836,7 +836,7 @@ function EffortMenu({
         side="top"
         sideOffset={8}
       >
-        <DropdownMenuLabel className="px-2 pt-1.5 pb-1 font-normal text-[11px] text-black/40 dark:text-white/40">
+        <DropdownMenuLabel className="px-2 pt-1.5 pb-1 font-normal text-app text-black/40 dark:text-white/40">
           Effort
         </DropdownMenuLabel>
         {/* Highest first, so the list reads like the bars: up is more. */}
@@ -855,7 +855,7 @@ function EffortMenu({
                     {effort}
                   </span>
                   {EFFORT_HINTS[effort] && (
-                    <span className="block truncate text-[11px] text-black/45 dark:text-white/45">
+                    <span className="block truncate text-app text-black/45 dark:text-white/45">
                       {EFFORT_HINTS[effort]}
                     </span>
                   )}
@@ -1103,7 +1103,7 @@ export default function AI_Prompt({
 
   return (
     <div className={cn("w-full max-w-lg", className)}>
-      <div className="rounded-[22px] bg-black/[0.04] p-1 dark:bg-white/[0.04]">
+      <div className="rounded-[22px] bg-white p-1 dark:bg-white/[0.04]">
         {headerText && (
           <PromoHeader
             action={headerAction}
@@ -1123,10 +1123,7 @@ export default function AI_Prompt({
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/noNoninteractiveElementInteractions: drop target for files; keyboard users have the attach button */}
         <div
           className={cn(
-            "relative flex flex-col rounded-[18px] bg-white ring-1 ring-black/[0.08] dark:bg-zinc-900 dark:ring-white/10",
-            "shadow-none",
-            "transition-shadow duration-150 has-[textarea:focus-visible]:ring-black/20 dark:has-[textarea:focus-visible]:ring-white/25",
-            isDragging && "ring-blue-500/60 dark:ring-blue-400/60"
+            "relative flex flex-col rounded-[18px] bg-white ring-2 ring-black/10 dark:bg-zinc-900 dark:ring-white/15"
           )}
           onDragLeave={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -1221,10 +1218,7 @@ export default function AI_Prompt({
             // No aria-expanded: a textbox does not support it. The menu is
             // announced through aria-controls and the active option.
             aria-controls={menuOpen ? menuId : undefined}
-            // shadow-none and md:text-[15px] beat the shadow-xs and
-            // md:text-sm of the current shadcn Textarea. Touch screens get 16px so
-            // iOS does not zoom into the field on focus.
-            className="min-h-[56px] w-full resize-none rounded-none border-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] text-black leading-relaxed caret-orange-500 shadow-none placeholder:text-black/35 focus-visible:ring-0 focus-visible:ring-offset-0 md:text-[15px] dark:bg-transparent dark:text-white dark:caret-orange-400 dark:placeholder:text-white/35 [@media(pointer:coarse)]:text-base"
+            className="min-h-[56px] w-full resize-none rounded-none border-none bg-transparent px-4 pt-3.5 pb-1 text-app text-black leading-relaxed caret-orange-500 shadow-none placeholder:text-black/35 focus-visible:ring-0 focus-visible:ring-offset-0 dark:bg-transparent dark:text-white dark:caret-orange-400 dark:placeholder:text-white/35"
             id={textareaId}
             onBlur={() => setMenuDismissed(true)}
             onChange={(e) => {
@@ -1250,12 +1244,13 @@ export default function AI_Prompt({
           )}
 
           <div className="flex items-center gap-1 px-2.5 pt-1 pb-1.5 sm:pb-2.5">
+            {leadingControl}
             <button
               aria-expanded={addMode}
               aria-label={addMode ? "Close add data view" : "Add data"}
               className={cn(
-                "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full ring-1 ring-black/10",
-                "text-black/60 hover:bg-black/5 hover:text-black dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white dark:ring-white/15",
+                "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none",
+                "text-black/60 hover:bg-black/5 hover:text-black dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white",
                 "transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
                 addMode && "rotate-45 bg-black/5 text-black dark:bg-white/10 dark:text-white"
               )}
@@ -1263,7 +1258,7 @@ export default function AI_Prompt({
               title={addMode ? "Back to message" : "Add data"}
               type="button"
             >
-              <Plus aria-hidden="true" className="size-4" />
+              <Plus aria-hidden="true" className="size-5" />
             </button>
             {onMicClick && (
               <button
@@ -1281,7 +1276,6 @@ export default function AI_Prompt({
                 <Mic aria-hidden="true" className="size-4" />
               </button>
             )}
-            {leadingControl}
             <div className="flex-1" />
             <SendButton
               canSend={canSend}

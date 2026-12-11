@@ -86,7 +86,7 @@ export function ChatTopBar({
               style={{ width: `${contextUsed}%` }}
             />
           </div>
-          <span className="text-[11px] font-semibold text-slate-600 tabular-nums">{contextUsed}%</span>
+          <span className="text-app font-semibold text-slate-600 tabular-nums">{contextUsed}%</span>
         </div>
         <button
           className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
@@ -160,7 +160,7 @@ export function SourceStrip({ sources }: { sources: ChatSource[] }) {
             onClick={() => setOpenId((current) => (current === item.id ? null : item.id))}
             type="button"
           >
-            <span className="flex size-4 items-center justify-center rounded-full bg-slate-900 text-[10px] font-semibold text-white">{index + 1}</span>
+            <span className="flex size-4 items-center justify-center rounded-full bg-slate-900 text-app font-semibold text-white">{index + 1}</span>
             {item.domain}
           </button>
         ))}
@@ -403,7 +403,7 @@ export function QueueStrip({
           </button>
         </span>
       ))}
-      <span className="ml-auto text-[11px] font-semibold text-slate-500">Queued</span>
+      <span className="ml-auto text-app font-semibold text-slate-500">Queued</span>
     </div>
   );
 }

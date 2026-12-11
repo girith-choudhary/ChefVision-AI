@@ -22,7 +22,10 @@ export const viewport: Viewport = {
   // home-indicator strip / canvas behind the page black (visible when
   // Safari's toolbar collapses while scrolled).
   colorScheme: "light",
-  themeColor: "#f5f5f5",
+  // Must match the app chrome (--color-chrome in globals.css): in regular
+  // Safari the page does not paint under the status bar, and Safari tints
+  // that strip (and the area behind the home indicator) from theme-color.
+  themeColor: "#ecfdf5",
 };
 
 export default function RootLayout({
@@ -38,7 +41,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-    <body className="font-sans text-slate-800 antialiased">{children}</body>
+    <body className="font-sans antialiased">{children}</body>
     </html>
   );
 }

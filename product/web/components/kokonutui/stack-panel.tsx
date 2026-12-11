@@ -142,7 +142,7 @@ function Title({
 
   return (
     <motion.span
-      className="absolute inset-x-0 top-1/2 mx-auto w-fit max-w-[55%] -translate-y-1/2 truncate font-semibold text-[15px] text-zinc-900 dark:text-zinc-100"
+      className="absolute inset-x-0 top-1/2 mx-auto w-fit max-w-[55%] -translate-y-1/2 truncate font-semibold text-app text-zinc-900 dark:text-zinc-100"
       exit={{
         opacity: 0,
         x: direction * -40,
@@ -191,7 +191,7 @@ function Page({
                 ))}
                 {section.rows.map((row) => (
                   <div
-                    className="truncate px-4 pb-3.5 pt-1 text-[15px] text-zinc-900 dark:text-zinc-100"
+                    className="truncate px-4 pb-3.5 pt-1 text-app text-zinc-900 dark:text-zinc-100"
                     key={row.id}
                   >
                     {row.detail ?? row.label}
@@ -232,7 +232,7 @@ function RowView({
     <>
       <span
         className={cn(
-          "min-w-0 flex-1 truncate text-left text-[15px]",
+          "min-w-0 flex-1 truncate text-left text-app",
           row.tone === "danger"
             ? "text-red-600 dark:text-red-400"
             : "text-zinc-900 dark:text-zinc-100"
@@ -480,7 +480,7 @@ export function StackPanel({ pages, root, className }: StackPanelProps) {
                 {stack.length > 1 && (
                   <>
                     <button
-                      className="mx-3 mb-1 mt-3 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-zinc-600 outline-none transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                      className="mx-3 mb-1 mt-3 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-app font-medium text-zinc-600 outline-none transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-zinc-400 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
                       onClick={pop}
                       ref={backRef}
                       type="button"

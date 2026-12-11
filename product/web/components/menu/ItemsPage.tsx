@@ -10,7 +10,6 @@ import { ChartStatFlow } from "@/components/charts/chart-stat-flow";
 import { ChartTooltip } from "@/components/charts/tooltip/chart-tooltip";
 import { Grid } from "@/components/charts/grid";
 import { Line, LineChart } from "@/components/charts/line-chart";
-import { PageHeader } from "../shared/ui";
 
 type MenuItem = {
   name: string;
@@ -260,7 +259,6 @@ export default function ItemsPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <PageHeader title="Items" />
       <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-slate-200">
         <AnimatePresence initial={false}>
           {selectedItem ? (
@@ -281,7 +279,7 @@ export default function ItemsPage() {
                   <ArrowLeft className="size-3.5" />
                   Items
                 </button>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                <span className="rounded bg-slate-100 px-2 py-0.5 text-app font-bold uppercase tracking-wide text-slate-500">
                   {selectedItem.category.name}
                 </span>
               </div>
@@ -310,7 +308,7 @@ export default function ItemsPage() {
                       suffix={figure.suffix}
                       value={figure.value}
                       valueClassName="text-lg font-semibold text-slate-900"
-                      labelClassName="text-[10px] text-slate-500"
+                      labelClassName="text-app text-slate-500"
                     />
                   </div>
                 ))}
@@ -363,7 +361,7 @@ export default function ItemsPage() {
                 <DetailCard title="AI recipe run" description="Recipe assembled through back-of-house tool calls.">
                   <div className="mt-4 flex flex-wrap gap-2">
                     {["recipe.lookup", "inventory.cost", "sales.forecast", "margin.analyze"].map((tool) => (
-                      <span key={tool} className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                      <span key={tool} className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 text-app font-medium text-slate-600">
                         <Sparkles className="size-3 text-emerald-600" />
                         {tool}
                       </span>
@@ -372,7 +370,7 @@ export default function ItemsPage() {
                   <ol className="mt-4 space-y-2 text-sm text-slate-600">
                     {selectedItem.item.recipe.map((step, index) => (
                       <li key={step} className="flex gap-3 rounded-lg bg-slate-50 p-3">
-                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[10px] font-bold text-white">{index + 1}</span>
+                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-app font-bold text-white">{index + 1}</span>
                         {step}
                       </li>
                     ))}

@@ -88,7 +88,7 @@ export default function ChecklistPage() {
                         <StatusBadge label={task.status} tone={statusTone[task.status]} />
                         {task.escalated ? <StatusBadge label="Escalated" tone="rose" /> : null}
                       </div>
-                      <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-slate-500">
+                      <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-app font-medium text-slate-500">
                         <span>{task.list}</span>
                         <span>{task.outlet} · {task.department} · {task.shift}</span>
                         <span>{task.owner}</span>
@@ -100,7 +100,7 @@ export default function ChecklistPage() {
                         type="button"
                         onClick={() => record(task.id, true)}
                         aria-pressed={result === true}
-                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${result === true ? "bg-emerald-50 text-emerald-700" : "border border-slate-200 bg-surface text-slate-600"}`}
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-app font-semibold outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${result === true ? "bg-emerald-50 text-emerald-700" : "border border-slate-200 bg-surface text-slate-600"}`}
                       >
                         <CircleCheck className="h-3.5 w-3.5 shrink-0" />Pass
                       </button>
@@ -108,7 +108,7 @@ export default function ChecklistPage() {
                         type="button"
                         onClick={() => record(task.id, false)}
                         aria-pressed={result === false}
-                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${result === false ? "bg-rose-50 text-rose-700" : "border border-slate-200 bg-surface text-slate-600"}`}
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-app font-semibold outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${result === false ? "bg-rose-50 text-rose-700" : "border border-slate-200 bg-surface text-slate-600"}`}
                       >
                         <CircleX className="h-3.5 w-3.5 shrink-0" />Fail
                       </button>
@@ -117,17 +117,17 @@ export default function ChecklistPage() {
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {task.temperature ? (
-                      <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold ${temperatureAlert ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
+                      <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-app font-semibold ${temperatureAlert ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700"}`}>
                         {task.temperature.reading}{task.temperature.unit} · {task.temperature.min}–{task.temperature.max}{task.temperature.unit}
                       </span>
                     ) : null}
                     {task.photo ? (
-                      <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] font-semibold ${photoTone[task.photo] === "emerald" ? "bg-emerald-50 text-emerald-700" : photoTone[task.photo] === "rose" ? "bg-rose-50 text-rose-700" : photoTone[task.photo] === "sky" ? "bg-sky-50 text-sky-700" : "bg-amber-50 text-amber-700"}`}>
+                      <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-app font-semibold ${photoTone[task.photo] === "emerald" ? "bg-emerald-50 text-emerald-700" : photoTone[task.photo] === "rose" ? "bg-rose-50 text-rose-700" : photoTone[task.photo] === "sky" ? "bg-sky-50 text-sky-700" : "bg-amber-50 text-amber-700"}`}>
                         <Camera className="h-3 w-3 shrink-0" />{task.photo}
                       </span>
                     ) : null}
                     {task.aiCheck ? <StatusBadge label={`AI: ${task.aiCheck}`} tone={task.aiCheck === "Match" ? "emerald" : "amber"} /> : null}
-                    <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
+                    <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-1 text-app font-semibold text-slate-600">
                       <FileText className="h-3 w-3 shrink-0" />{task.sop}
                     </span>
                   </div>
@@ -146,11 +146,11 @@ export default function ChecklistPage() {
                     <div className="min-w-0 text-xs font-bold text-slate-900">{audit.type} · {audit.outlet}</div>
                     <span className="shrink-0 text-sm font-bold tabular-nums text-slate-900">{audit.score}%</span>
                   </div>
-                  <div className="mt-1 flex items-center justify-between text-[11px] font-medium text-slate-500">
+                  <div className="mt-1 flex items-center justify-between text-app font-medium text-slate-500">
                     <span>{audit.date}</span>
                     <span>{audit.failures} fails · {audit.openActions} open</span>
                   </div>
-                  <div className="mt-2 inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
+                  <div className="mt-2 inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-1 text-app font-semibold text-slate-600">
                     <TriangleAlert className="h-3 w-3 shrink-0" />{audit.repeatPattern}
                   </div>
                 </li>
@@ -164,7 +164,7 @@ export default function ChecklistPage() {
                 <li key={action.id} className="flex min-w-0 items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
                   <div className="min-w-0">
                     <div className="truncate text-xs font-semibold text-slate-900">{action.issue}</div>
-                    <div className="truncate text-[11px] text-slate-500">{action.owner} · {action.due} · {action.evidence}</div>
+                    <div className="truncate text-app text-slate-500">{action.owner} · {action.due} · {action.evidence}</div>
                   </div>
                   <StatusBadge label={action.status} tone={action.status === "Closed" ? "emerald" : action.status === "Escalated" ? "rose" : "amber"} />
                 </li>
@@ -175,7 +175,7 @@ export default function ChecklistPage() {
           <Panel title="Training">
             <div className="flex flex-wrap gap-2">
               {checklistTraining.map((item) => (
-                <span key={item} className="rounded-full bg-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700">{item}</span>
+                <span key={item} className="rounded-full bg-slate-100 px-2.5 py-1.5 text-app font-semibold text-slate-700">{item}</span>
               ))}
             </div>
           </Panel>

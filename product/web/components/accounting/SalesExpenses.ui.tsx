@@ -99,7 +99,7 @@ export default function SalesExpensesUi() {
 
   return (
     <div className="px-4 pb-4">
-      <div className="rounded-2xl border border-slate-200 bg-surface p-4">
+      <div className="rounded-2xl bg-surface p-4">
         <div className="flex items-center justify-between">
           <TabSwitch id="accounting-performance" onChange={setMode} options={tabOptions} value={mode} />
           <DropdownMenu>

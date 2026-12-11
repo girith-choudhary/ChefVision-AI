@@ -127,7 +127,7 @@ export default function HelpfulRating({
             <AnimatePresence initial={false} mode="popLayout">
               <motion.p
                 animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                className="font-semibold text-[16px] tracking-tight"
+                className="font-semibold text-app tracking-tight"
                 exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
                 initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
                 key={sent ? "sent" : "ask"}
@@ -137,7 +137,7 @@ export default function HelpfulRating({
               </motion.p>
             </AnimatePresence>
           </div>
-          <div className="relative mt-0.5 h-5 w-full text-[13px] text-zinc-500 dark:text-zinc-400">
+          <div className="relative mt-0.5 h-5 w-full text-app text-zinc-500 dark:text-zinc-400">
             <AnimatePresence initial={false} mode="popLayout">
               <motion.p
                 animate={{ opacity: 1, y: 0 }}
@@ -239,7 +239,7 @@ export default function HelpfulRating({
                       <AnimatePresence initial={false} mode="popLayout">
                         <motion.p
                           animate={{ opacity: 1, y: 0 }}
-                          className="pt-4 text-[13px] text-zinc-500 dark:text-zinc-400"
+                          className="pt-4 text-app text-zinc-500 dark:text-zinc-400"
                           exit={{ opacity: 0, y: -4 }}
                           initial={{ opacity: 0, y: 4 }}
                           key={low ? "low" : "high"}
@@ -267,13 +267,13 @@ export default function HelpfulRating({
                     </motion.div>
                     <textarea
                       aria-label="Anything else?"
-                      className="mt-1 block h-20 w-full resize-none rounded-xl bg-zinc-100 px-3 py-2 text-[16px] outline-hidden placeholder:text-zinc-400 sm:text-[14px] dark:bg-zinc-900 dark:placeholder:text-zinc-500"
+                      className="mt-1 block h-20 w-full resize-none rounded-xl bg-zinc-100 px-3 py-2 text-app outline-hidden placeholder:text-zinc-400 sm:text-app dark:bg-zinc-900 dark:placeholder:text-zinc-500"
                       onChange={(event) => setNote(event.target.value)}
                       placeholder="Anything else? (optional)"
                       value={note}
                     />
                     <button
-                      className="mt-3 h-10 w-full rounded-xl bg-zinc-900 font-medium text-[14px] text-white outline-hidden transition-colors duration-150 hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-zinc-400/50 active:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:active:bg-zinc-300 dark:hover:bg-zinc-200"
+                      className="mt-3 h-10 w-full rounded-xl bg-zinc-900 font-medium text-app text-white outline-hidden transition-colors duration-150 hover:bg-zinc-800 focus-visible:ring-2 focus-visible:ring-zinc-400/50 active:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:active:bg-zinc-300 dark:hover:bg-zinc-200"
                       onClick={() => {
                         setPreview(null);
                         setSent(true);
@@ -294,7 +294,7 @@ export default function HelpfulRating({
           {sent && (
             <motion.button
               animate={{ opacity: 1 }}
-              className="mx-auto mt-3 block text-[12.5px] text-zinc-500 underline-offset-4 outline-hidden hover:text-zinc-900 hover:underline focus-visible:underline dark:text-zinc-400 dark:hover:text-zinc-100"
+              className="mx-auto mt-3 block text-app text-zinc-500 underline-offset-4 outline-hidden hover:text-zinc-900 hover:underline focus-visible:underline dark:text-zinc-400 dark:hover:text-zinc-100"
               exit={{ opacity: 0, transition: { duration: 0.1 } }}
               initial={{ opacity: 0 }}
               onClick={reset}
@@ -333,7 +333,7 @@ function Chip({
     <motion.button
       aria-pressed={on}
       className={cn(
-        "flex h-8 items-center gap-1 rounded-full border px-3 text-[12.5px] outline-hidden transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-zinc-400/50",
+        "flex h-8 items-center gap-1 rounded-full border px-3 text-app outline-hidden transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-zinc-400/50",
         on
           ? "border-zinc-900 bg-zinc-900 text-white dark:border-white dark:bg-white dark:text-zinc-900"
           : "border-zinc-200 hover:border-zinc-400 dark:border-zinc-800 dark:hover:border-zinc-600"

@@ -9,12 +9,16 @@ dependencies = [
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
     "websockets>=15.0",
+    "redis>=5.0",
+    "aio-pika>=9.4",
+    "temporalio>=1.8",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8",
     "httpx>=0.27",
+    "jsonschema>=4.23",
 ]
 
 [build-system]

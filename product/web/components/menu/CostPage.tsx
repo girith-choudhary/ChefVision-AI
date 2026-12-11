@@ -10,7 +10,6 @@ import { ChartStatFlow } from "@/components/charts/chart-stat-flow";
 import { ChartTooltip } from "@/components/charts/tooltip/chart-tooltip";
 import { Grid } from "@/components/charts/grid";
 import { Line, LineChart } from "@/components/charts/line-chart";
-import { PageHeader } from "../shared/ui";
 
 const costFigures = [
   { label: "Cost per cover", value: 8.42, prefix: "$", change: -2.1, detail: "Last 7 days" },
@@ -70,8 +69,6 @@ function ChartCard({
 export default function CostPage() {
   return (
     <div className="space-y-5">
-      <PageHeader title="Cost" />
-
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {costFigures.map((figure) => (
           <article key={figure.label} className="rounded-xl border border-slate-100 bg-surface p-4">
@@ -83,10 +80,10 @@ export default function CostPage() {
                 suffix={figure.suffix}
                 value={figure.value}
                 valueClassName="text-xl font-semibold text-slate-900"
-                labelClassName="text-[11px] text-slate-500"
+                labelClassName="text-app text-slate-500"
               />
               <span
-                className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-app font-bold ${
                   figure.change >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"
                 }`}
               >
@@ -94,7 +91,7 @@ export default function CostPage() {
                 {Math.abs(figure.change)}%
               </span>
             </div>
-            <p className="mt-3 text-[11px] text-slate-400">{figure.detail}</p>
+            <p className="mt-3 text-app text-slate-400">{figure.detail}</p>
           </article>
         ))}
       </div>

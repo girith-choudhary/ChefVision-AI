@@ -1,5 +1,6 @@
 import logging
 import time
+import traceback
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -48,17 +49,24 @@ async def start_chat_turn(
     message: str,
     *,
     channel: str = "chat",
+    conversation_id: uuid.UUID | None = None,
     metadata: dict | None = None,
 ) -> ChatTraceContext | None:
     if session is None:
         return None
 
     try:
-        conversation = AIConversation(
-            channel=channel,
-            title=message[:160] or None,
-            metadata_=metadata or {},
-        )
+        conversation = await session.get(AIConversation, conversation_id) if conversation_id else None
+        if conversation is None:
+            conversation = AIConversation(
+                channel=channel,
+                title=message[:160] or None,
+                metadata_=metadata or {},
+            )
+            session.add(conversation)
+        elif conversation.title is None:
+            conversation.title = message[:160] or None
+
         session.add(conversation)
         await session.flush()
 
@@ -177,7 +185,11 @@ async def fail_llm_span(
         if span is None:
             return
         span.status = "error"
-        span.error = {"message": str(error), "type": error.__class__.__name__}
+        span.error = {
+            "message": str(error),
+            "type": error.__class__.__name__,
+            "traceback": "".join(traceback.format_exception(type(error), error, error.__traceback__)),
+        }
         span.completed_at = datetime.now(UTC)
         span.latency_ms = _latency_ms(span.started_at)
         await _safe_commit(session)
@@ -240,7 +252,11 @@ async def fail_chat_turn(
         trace.latency_ms = _latency_ms(trace.started_at)
         trace.metadata_ = {
             **(trace.metadata_ or {}),
-            "error": {"message": str(error), "type": error.__class__.__name__},
+            "error": {
+                "message": str(error),
+                "type": error.__class__.__name__,
+                "traceback": "".join(traceback.format_exception(type(error), error, error.__traceback__)),
+            },
         }
         await _safe_commit(session)
     except Exception:
@@ -341,4 +357,57 @@ async def get_ai_traces(session: AsyncSession, *, limit: int = 50) -> list[dict]
             "spans": [_span_summary(span) for span in spans_by_trace.get(trace.id, [])],
         }
         for trace in traces
+    ]
+
+
+async def get_chat_sessions(session: AsyncSession, *, limit: int = 100) -> list[dict]:
+    conversations = (await session.scalars(
+        select(AIConversation)
+        .where(AIConversation.channel.in_(["chat", "voice"]))
+        .order_by(AIConversation.created_at.desc())
+        .limit(limit)
+    )).all()
+    if not conversations:
+        return []
+
+    conversation_ids = {conversation.id for conversation in conversations}
+    traces = (await session.scalars(
+        select(AITrace)
+        .where(AITrace.conversation_id.in_(conversation_ids))
+        .order_by(AITrace.started_at.desc())
+    )).all()
+    traces_by_conversation: dict[uuid.UUID, AITrace] = {
+        trace.conversation_id: trace
+        for trace in reversed(traces)
+        if trace.conversation_id is not None
+    }
+    message_ids = {
+        message_id
+        for trace in traces_by_conversation.values()
+        for message_id in (trace.input_message_id, trace.output_message_id)
+        if message_id
+    }
+    messages = {
+        message.id: message
+        for message in (await session.scalars(
+            select(AIMessage).where(AIMessage.id.in_(message_ids))
+        )).all()
+    } if message_ids else {}
+
+    return [
+        {
+            "id": str(conversation.id),
+            "title": conversation.title,
+            "created_at": conversation.created_at.isoformat(),
+            "updated_at": conversation.updated_at.isoformat(),
+            "trace_id": str(chat_trace.id) if (chat_trace := traces_by_conversation.get(conversation.id)) else None,
+            "status": chat_trace.status if (chat_trace := traces_by_conversation.get(conversation.id)) else "unknown",
+            "input": _message_summary(
+                messages.get(chat_trace.input_message_id)
+            ) if (chat_trace := traces_by_conversation.get(conversation.id)) else None,
+            "output": _message_summary(
+                messages.get(chat_trace.output_message_id)
+            ) if (chat_trace := traces_by_conversation.get(conversation.id)) else None,
+        }
+        for conversation in conversations
     ]

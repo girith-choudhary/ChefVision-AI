@@ -77,7 +77,7 @@ export default function InvoiceListUi() {
 
   return (
     <div className="w-full px-4 py-4">
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-surface">
+      <div className="overflow-hidden rounded-2xl bg-surface">
         <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
           <div className="flex items-center">
             <TabSwitch
@@ -101,7 +101,7 @@ export default function InvoiceListUi() {
                 </div>
               </div>
               <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${statusStyles[row.status]}`}
+                className={`rounded-full px-2 py-0.5 text-app font-medium capitalize ${statusStyles[row.status]}`}
               >
                 {row.status}
               </span>

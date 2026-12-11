@@ -111,7 +111,7 @@ export function MultiSelectFilter({ columns }: MultiSelectFilterProps) {
               const allSelected = col.selected.length === col.options.length;
               return (
                 <div key={col.label} className="border-r border-slate-100 p-3 last:border-r-0">
-                  <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">{col.label}</p>
+                  <p className="mb-2 text-app font-bold uppercase tracking-wide text-slate-400">{col.label}</p>
                   <div className="space-y-0.5">
                     {[col.allLabel, ...col.options].map((option) => {
                       const checked = option === col.allLabel ? allSelected : col.selected.includes(option);
@@ -143,9 +143,9 @@ export function MultiSelectFilter({ columns }: MultiSelectFilterProps) {
 export function Metric({ label, value, detail, tone = "slate" }: { label: string; value: string; detail?: string; tone?: Tone }) {
   return (
     <div className="min-w-0 rounded-xl border border-slate-100 bg-surface p-4">
-      <div className="truncate text-[11px] font-medium text-slate-400">{label}</div>
+      <div className="truncate text-app font-medium text-slate-400">{label}</div>
       <div className={`mt-1 truncate font-display text-lg font-bold ${textTones[tone]}`}>{value}</div>
-      {detail ? <div className="mt-0.5 truncate text-[11px] font-medium text-slate-500">{detail}</div> : null}
+      {detail ? <div className="mt-0.5 truncate text-app font-medium text-slate-500">{detail}</div> : null}
     </div>
   );
 }
@@ -172,7 +172,7 @@ export function RatioBar({ value, tone = "emerald", label }: { value: number; to
       <div aria-label={label} className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100 sm:w-20">
         <div className={`h-full rounded-full ${barTones[tone]}`} style={{ width: `${Math.max(2, Math.min(100, value))}%` }} />
       </div>
-      <span className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-600">{Math.round(value)}%</span>
+      <span className="shrink-0 text-app font-semibold tabular-nums text-slate-600">{Math.round(value)}%</span>
     </div>
   );
 }

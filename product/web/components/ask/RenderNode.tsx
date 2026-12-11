@@ -29,7 +29,7 @@ const TONE_BADGE: Record<UITone, Tone> = {
   info: "sky",
 };
 
-const TEXT_SIZE = { xs: "text-xs", sm: "text-sm", base: "text-[15px]" };
+const TEXT_SIZE = { xs: "text-xs", sm: "text-sm", base: "text-app" };
 
 function BarChart({
   data,
@@ -75,7 +75,7 @@ function VisualTable({
     <div className="overflow-hidden rounded-xl bg-slate-50">
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <tr className="text-left text-app font-bold uppercase tracking-wider text-slate-400">
             {columns.map((column) => <th key={column} className="px-3 py-2">{column}</th>)}
           </tr>
         </thead>
@@ -247,7 +247,7 @@ export default function RenderNode({
       return (
         <div
           className={`${TEXT_SIZE[node.size ?? "base"]} ${
-            node.tone ? TONE_TEXT[node.tone] : "text-slate-700"
+            node.tone ? TONE_TEXT[node.tone] : "text-black"
           }`}
         >
           <MarkdownText content={node.content} />
@@ -257,7 +257,7 @@ export default function RenderNode({
     case "Metric":
       return (
         <div className="rounded-2xl bg-slate-50 p-4">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="text-app font-bold uppercase tracking-wider text-slate-400">
             {node.label}
           </div>
           <div className="mt-1 flex items-center gap-2">
@@ -293,7 +293,7 @@ export default function RenderNode({
           <div className="overflow-hidden rounded-xl bg-slate-50">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <tr className="text-left text-app font-bold uppercase tracking-wider text-slate-400">
                   {node.columns.map((column) => (
                     <th key={column} className="px-3 py-2">
                       {column}

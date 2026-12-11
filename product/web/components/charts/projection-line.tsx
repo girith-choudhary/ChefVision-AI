@@ -105,7 +105,7 @@ export interface ProjectionLineProps {
 
 const ENTER_FADE = { duration: 0.42, ease: "easeOut" as const };
 const LABEL_GAP = 8;
-const LABEL_FONT_SIZE = 12;
+const LABEL_FONT_SIZE = 16;
 
 function defaultAreaOpacity(areaFill: ProjectionAreaFill): number {
   if (areaFill === "pattern") {
@@ -479,7 +479,7 @@ function ProjectionHorizon({
         <text
           dominantBaseline={labelBelow ? "hanging" : "auto"}
           fill={labelColor ?? color}
-          fontSize={LABEL_FONT_SIZE}
+          fontSize="var(--app-font-size)"
           fontWeight={600}
           style={{ fontVariantNumeric: "tabular-nums" }}
           textAnchor="end"

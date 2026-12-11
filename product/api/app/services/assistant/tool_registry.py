@@ -16,6 +16,7 @@ from app.services.assistant.ai_tool import AI_TOOL_ATTR
 
 logger = logging.getLogger("uvicorn.error")
 from app.services.accounting.router import router as accounting_router
+from app.services.agents.router import router as agents_router
 from app.services.data.router import router as data_router
 from app.services.forecasting.router import router as forecasting_router
 from app.services.inventory.router import router as inventory_router
@@ -30,6 +31,7 @@ from app.services.traces.router import router as traces_router
 
 REGISTERED_ROUTERS: list[APIRouter] = [
     accounting_router,
+    agents_router,
     data_router,
     forecasting_router,
     inventory_router,
@@ -44,6 +46,7 @@ REGISTERED_ROUTERS: list[APIRouter] = [
 
 ChatPageId = Literal[
     "all",
+    "agents",
     "home",
     "inventory.stock",
     "inventory.checklist",
@@ -58,13 +61,12 @@ ChatPageId = Literal[
     "data.traces",
     "data.uptime",
     "data.engine",
-    "settings.users",
-    "settings.permissions",
 ]
 
 PAGE_ID_TOOL_TAGS: dict[ChatPageId, set[str] | None] = {
     "all": None,
     "home": None,
+    "agents": {"agents", "llm-kernel", "llm-decision"},
     "inventory.stock": {"inventory"},
     "inventory.checklist": {"inventory"},
     "inventory.equipment": {"inventory"},
@@ -78,10 +80,7 @@ PAGE_ID_TOOL_TAGS: dict[ChatPageId, set[str] | None] = {
     "data.traces": {"data", "traces"},
     "data.uptime": {"data", "system"},
     "data.engine": {"data", "llm-kernel", "llm-decision"},
-    "settings.users": set(),
-    "settings.permissions": set(),
 }
-
 
 def _router_endpoints(router: APIRouter) -> set[Callable[..., object]]:
     return {
@@ -210,7 +209,7 @@ def build_tools(
                 continue
             if endpoint not in ENABLED_AI_TOOLS:
                 continue
-            if allowed_tags is not None and not allowed_tags.intersection(candidate.tags or ()):
+            if allowed_tags is not None and not allowed_tags.intersection(candidate.tags or set()):
                 continue
 
             path = candidate.path

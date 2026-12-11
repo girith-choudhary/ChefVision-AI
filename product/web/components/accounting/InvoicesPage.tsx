@@ -373,7 +373,7 @@ function InvoiceDetail({ invoice, onClose }: { invoice: Invoice; onClose: () => 
           <Panel title="Price history" contentClassName="space-y-3 p-4">
             {invoice.lines.filter((line) => line.ingredient).map((line) => (
               <div key={line.supplierSku} className="flex items-center justify-between gap-3">
-                <div className="min-w-0"><p className="truncate text-sm text-slate-900">{line.ingredient}</p><p className="text-[11px] text-slate-500">{line.priceHistory.map((entry) => `${entry.date} ${money(entry.unitPrice, 2)}`).join(" · ")}</p></div>
+                <div className="min-w-0"><p className="truncate text-sm text-slate-900">{line.ingredient}</p><p className="text-app text-slate-500">{line.priceHistory.map((entry) => `${entry.date} ${money(entry.unitPrice, 2)}`).join(" · ")}</p></div>
                 <MiniBars values={line.priceHistory.map((entry) => entry.unitPrice)} />
               </div>
             ))}

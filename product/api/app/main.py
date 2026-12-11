@@ -6,6 +6,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.db import Base, SessionLocal, engine
 from app.services import assistant, data
+from app.services.agents import models as agents_models  # noqa: F401 — registers tables
+from app.services.agents.core.rabbitmq import start_consumer, stop_consumer
+from app.services.agents.core.redis_runtime import close_redis, connect_redis, get_redis
+from app.services.agents.core.scheduler import start_scheduler, stop_scheduler
+from app.services.agents.core.worker import start_worker as start_redis_worker
+from app.services.agents.core.worker import stop_worker as stop_redis_worker
+from app.services.agents.router import router as agents_router
 from app.services.assistant.router import router as assistant_router
 from app.services.data.router import router as data_router
 from app.services.inventory import models as inventory_models  # noqa: F401 — registers tables
@@ -34,7 +41,30 @@ async def lifespan(app: FastAPI):
                 print(f"Seeded {seeded} inventory items")
     except Exception as exc:  # app still boots without a database
         print(f"Database not reachable — running without persistence: {exc}")
+
+    if settings.agents_runtime_enabled:
+        await connect_redis()
+        await start_redis_worker()
+        if settings.agents_temporal_enabled:
+            from app.services.agents.core.temporal import start_worker as start_temporal_worker
+
+            await start_temporal_worker()
+        if settings.agents_rabbit_consumer_enabled:
+            await start_consumer()
+        if settings.agents_scheduler_enabled:
+            await start_scheduler()
+
     yield
+    if settings.agents_runtime_enabled:
+        await stop_scheduler()
+        await stop_consumer()
+        if settings.agents_temporal_enabled:
+            from app.services.agents.core.temporal import stop_worker as stop_temporal_worker
+
+            await stop_temporal_worker()
+        await stop_redis_worker()
+    if get_redis() is not None:
+        await close_redis()
     await engine.dispose()
 
 
@@ -64,6 +94,7 @@ from app.services.timesheet import models as timesheet_models  # noqa: F401 — 
 app.include_router(timesheet_router, prefix="/timesheet")
 app.include_router(system_router, prefix="/system")
 app.include_router(traces_router)
+app.include_router(agents_router, prefix="/agents")
 
 
 app.include_router(health_router)

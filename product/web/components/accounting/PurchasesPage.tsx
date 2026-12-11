@@ -214,7 +214,7 @@ export default function PurchasesPage() {
                   <td className="py-2.5 pr-3 text-right tabular-nums">{money(bill.amount, 2)}</td>
                   <td className="w-32 py-2.5 pr-3">
                     <Progress value={(bill.paid / bill.amount) * 100} tone={bill.paid >= bill.amount ? "emerald" : bill.paid > 0 ? "amber" : "slate"} />
-                    <p className="mt-1 text-[11px] tabular-nums text-slate-500">{money(bill.paid, 2)}</p>
+                    <p className="mt-1 text-app tabular-nums text-slate-500">{money(bill.paid, 2)}</p>
                   </td>
                   <td className="py-2.5 pr-3 text-slate-500">{bill.scheduled ?? "—"}</td>
                   <td className="py-2.5 pr-3 text-slate-500">{bill.method}</td>
@@ -241,7 +241,7 @@ export default function PurchasesPage() {
             <div key={supplier.id} className="grid gap-3 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-slate-900">{supplier.name}</p>
-                <p className="mt-0.5 truncate text-[11px] text-slate-500">{supplier.terms} · {supplier.ordering} · {supplier.contact}</p>
+                <p className="mt-0.5 truncate text-app text-slate-500">{supplier.terms} · {supplier.ordering} · {supplier.contact}</p>
               </div>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                 <MetricTile label="Spend" value={money(supplier.spend)} />

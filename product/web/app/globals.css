@@ -1,14 +1,14 @@
 @import "tailwindcss";
 
-/* The app is light-only: `dark:` variants (used by the Kokonut UI components)
-   must never fire from the OS preference — only with an explicit `.dark`
-   ancestor class, which the app never sets. Declaring the light scheme here
-   also keeps iOS dark mode from painting the canvas / home-indicator strip
-   behind the page black. */
+/* The base canvas follows the shell color; `dark:` components remain
+   class-controlled. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   color-scheme: light;
+  --color-canvas: #ffffff;
+  --app-font-size: 16px;
+  --app-text-color: #000000;
 }
 
 @theme {
@@ -30,17 +30,52 @@
      surface = content cards shown above it. */
   --color-chrome: #ffffff;
   --color-surface: #ffffff;
+
+  /* Every app font-size utility resolves to this single token. */
+  --text-app: var(--app-font-size);
+  --text-xs: var(--app-font-size);
+  --text-sm: var(--app-font-size);
+  --text-base: var(--app-font-size);
+  --text-lg: var(--app-font-size);
+  --text-xl: var(--app-font-size);
+  --text-2xl: var(--app-font-size);
+  --text-3xl: var(--app-font-size);
+  --text-4xl: var(--app-font-size);
+  --text-5xl: var(--app-font-size);
+  --text-6xl: var(--app-font-size);
+  --text-7xl: var(--app-font-size);
+  --text-8xl: var(--app-font-size);
+  --text-9xl: var(--app-font-size);
 }
 
 /* Pin the canvas on the root too: iOS paints every region the page covers
    (safe-area strips, toolbar-collapse, rubber-band overscroll) from the root
-   background, so it must be light even in OS dark mode. */
+   background. It must match --color-chrome so overscroll areas blend into the
+   app shell. */
 html,
 body {
-  background-color: #ffffff;
+  background: var(--color-canvas);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-canvas: #000000;
+    --color-chrome: #000000;
+    --color-surface: #000000;
+  }
+}
+
+.dark {
+  color-scheme: dark;
+  --color-canvas: #000000;
+  --color-chrome: #000000;
+  --color-surface: #000000;
 }
 
 body {
+  color: var(--app-text-color);
+  font-size: var(--app-font-size);
   overflow-x: clip;
 }
 

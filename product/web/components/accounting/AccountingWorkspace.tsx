@@ -72,10 +72,10 @@ export function MetricTile({
 }) {
   return (
     <article className="min-w-0 rounded-xl border border-slate-100 bg-surface p-3.5">
-      <p className="truncate text-[11px] text-slate-500">{label}</p>
+      <p className="truncate text-app text-slate-500">{label}</p>
       <p className="mt-1.5 truncate text-lg font-semibold tabular-nums text-slate-900 sm:text-xl">{value}</p>
       {detail ? (
-        <p className={cn("mt-1.5 truncate text-[11px] font-medium", tone === "rose" ? "text-rose-600" : tone === "emerald" ? "text-emerald-600" : "text-slate-400")}>
+        <p className={cn("mt-1.5 truncate text-app font-medium", tone === "rose" ? "text-rose-600" : tone === "emerald" ? "text-emerald-600" : "text-slate-400")}>
           {detail}
         </p>
       ) : null}
@@ -109,7 +109,7 @@ export function Panel({
 
 export function StatusChip({ label }: { label: AccountingStatus }) {
   return (
-    <span className={cn("inline-flex rounded px-2 py-0.5 text-[10px] font-semibold", toneClasses[statusTones[label]])}>
+    <span className={cn("inline-flex rounded px-2 py-0.5 text-app font-semibold", toneClasses[statusTones[label]])}>
       {label}
     </span>
   );
@@ -213,7 +213,7 @@ export function DetailShell({
 export function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0 rounded-lg bg-slate-50 p-3">
-      <p className="truncate text-[11px] text-slate-500">{label}</p>
+      <p className="truncate text-app text-slate-500">{label}</p>
       <p className="mt-1 truncate text-sm font-medium text-slate-900">{value}</p>
     </div>
   );

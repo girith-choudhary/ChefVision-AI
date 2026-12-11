@@ -66,10 +66,10 @@ function MetricCard({ figure }: { figure: (typeof forecastFigures)[number] }) {
           suffix={figure.suffix}
           value={figure.value}
           valueClassName="text-lg font-semibold text-slate-900"
-          labelClassName="text-[11px] text-slate-500"
+          labelClassName="text-app text-slate-500"
         />
         <span
-          className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+          className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-app font-semibold ${
             positive ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"
           }`}
         >
@@ -77,7 +77,7 @@ function MetricCard({ figure }: { figure: (typeof forecastFigures)[number] }) {
           {Math.abs(figure.change)}%
         </span>
       </div>
-      <p className="mt-2 truncate text-[11px] text-slate-400">{figure.detail}</p>
+      <p className="mt-2 truncate text-app text-slate-400">{figure.detail}</p>
     </article>
   );
 }
@@ -101,7 +101,7 @@ function Segmented<T extends string>({
           type="button"
           onClick={() => onChange(option)}
           className={`rounded-md font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${
-            compact ? "px-2 py-1 text-[11px]" : "px-3 py-1.5 text-xs"
+            compact ? "px-2 py-1 text-app" : "px-3 py-1.5 text-xs"
           } ${option === value ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900"}`}
         >
           {option}
@@ -166,7 +166,7 @@ export default function FinancialReportsPage() {
           <Panel title="Exceptions" className="xl:col-span-8">
             <div className="-mx-4 overflow-x-auto px-4">
               <table className="w-full min-w-[720px] text-left text-xs">
-                <thead className="text-[11px] text-slate-500">
+                <thead className="text-app text-slate-500">
                   <tr className="border-b border-slate-100">
                     <th className="pb-2 font-medium">Item</th>
                     <th className="pb-2 font-medium">Issue</th>
@@ -183,7 +183,7 @@ export default function FinancialReportsPage() {
                     <tr key={item.id} className="text-slate-700">
                       <td className="py-3">
                         <div className="font-medium text-slate-900">{item.item}</div>
-                        <div className="text-[11px] text-slate-400">{item.location}</div>
+                        <div className="text-app text-slate-400">{item.location}</div>
                       </td>
                       <td className="py-3"><StatusBadge label={item.issue} tone={issueTone(item.issue)} /></td>
                       <td className="py-3 tabular-nums">{item.usedActual} / {item.usedTheoretical}</td>
@@ -214,7 +214,7 @@ export default function FinancialReportsPage() {
                         {item.priceChange > 0 ? "+" : ""}{item.priceChange}%
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-500">{item.action}</p>
+                    <p className="mt-1 text-app text-slate-500">{item.action}</p>
                   </li>
                 ))}
               </ul>
@@ -224,9 +224,9 @@ export default function FinancialReportsPage() {
               <div className="grid grid-cols-4 gap-2">
                 {demandForecast.slice(0, 4).map((day) => (
                   <div key={day.date.toISOString()} className="rounded-lg border border-slate-100 p-2 text-center">
-                    <p className="text-[11px] text-slate-500">{day.day}</p>
+                    <p className="text-app text-slate-500">{day.day}</p>
                     <p className="text-sm font-semibold tabular-nums text-slate-900">{day.covers}</p>
-                    <p className="text-[10px] text-slate-400">{day.events} events</p>
+                    <p className="text-app text-slate-400">{day.events} events</p>
                   </div>
                 ))}
               </div>
@@ -236,7 +236,7 @@ export default function FinancialReportsPage() {
           <Panel title="Repeat issues" className="xl:col-span-7">
             <div className="-mx-4 overflow-x-auto px-4">
               <table className="w-full min-w-[640px] text-left text-xs">
-                <thead className="text-[11px] text-slate-500">
+                <thead className="text-app text-slate-500">
                   <tr className="border-b border-slate-100">
                     <th className="pb-2 font-medium">Issue</th>
                     <th className="pb-2 font-medium">Locations</th>
@@ -288,7 +288,7 @@ export default function FinancialReportsPage() {
                   key={prompt}
                   type="button"
                   onClick={() => setQuestion(prompt)}
-                  className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                  className="rounded-full bg-slate-100 px-2.5 py-1 text-app font-medium text-slate-600 transition-colors hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
                 >
                   {prompt}
                 </button>
@@ -322,7 +322,7 @@ export default function FinancialReportsPage() {
             <Panel title="Daily P&L" className="xl:col-span-7">
               <div className="-mx-4 overflow-x-auto px-4">
                 <table className="w-full min-w-[680px] text-left text-xs">
-                  <thead className="text-[11px] text-slate-500">
+                  <thead className="text-app text-slate-500">
                     <tr className="border-b border-slate-100">
                       <th className="pb-2 font-medium">Day</th>
                       <th className="pb-2 font-medium">Sales</th>
@@ -346,7 +346,7 @@ export default function FinancialReportsPage() {
                   </tbody>
                 </table>
               </div>
-              <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-medium text-slate-600">
+              <div className="mt-3 flex flex-wrap gap-2 text-app font-medium text-slate-600">
                 <span className="rounded bg-slate-100 px-2 py-1">Week over week +8.4%</span>
                 <span className="rounded bg-slate-100 px-2 py-1">Year over year +12.6%</span>
               </div>
@@ -370,7 +370,7 @@ export default function FinancialReportsPage() {
             >
               <div className="-mx-4 overflow-x-auto px-4">
                 <table className="w-full min-w-[620px] text-left text-xs">
-                  <thead className="text-[11px] text-slate-500">
+                  <thead className="text-app text-slate-500">
                     <tr className="border-b border-slate-100">
                       <th className="pb-2 font-medium">Dish</th>
                       <th className="pb-2 font-medium">Mix</th>
@@ -384,7 +384,7 @@ export default function FinancialReportsPage() {
                       <tr key={dish.id} className="text-slate-700">
                         <td className="py-3">
                           <div className="font-medium text-slate-900">{dish.dish}</div>
-                          <div className="text-[11px] text-slate-400">{dish.classification}</div>
+                          <div className="text-app text-slate-400">{dish.classification}</div>
                         </td>
                         <td className="py-3 tabular-nums">{dish.mix}%</td>
                         <td className="py-3 tabular-nums">${dish.contribution}</td>
@@ -415,7 +415,7 @@ export default function FinancialReportsPage() {
             <Panel title="Outlet health" className="xl:col-span-7">
               <div className="-mx-4 overflow-x-auto px-4">
                 <table className="w-full min-w-[680px] text-left text-xs">
-                  <thead className="text-[11px] text-slate-500">
+                  <thead className="text-app text-slate-500">
                     <tr className="border-b border-slate-100">
                       <th className="pb-2 font-medium">Outlet</th>
                       <th className="pb-2 font-medium">Health</th>
@@ -429,7 +429,7 @@ export default function FinancialReportsPage() {
                       <tr key={outlet.outlet} className="text-slate-700">
                         <td className="py-3 font-medium text-slate-900">
                           {outlet.outlet}
-                          <span className="ml-2 text-[11px] text-slate-400">{outlet.region}</span>
+                          <span className="ml-2 text-app text-slate-400">{outlet.region}</span>
                         </td>
                         <td className="py-3 font-semibold tabular-nums text-emerald-600">{outlet.health}</td>
                         <td className="py-3 tabular-nums">{outlet.variance}%</td>
@@ -474,13 +474,13 @@ export default function FinancialReportsPage() {
                   </button>
                 ))}
               </div>
-              <p className="mt-3 text-[11px] text-slate-500">Regional and company-wide scope</p>
+              <p className="mt-3 text-app text-slate-500">Regional and company-wide scope</p>
             </Panel>
 
             <Panel title="Data feeds" className="xl:col-span-7">
               <div className="-mx-4 overflow-x-auto px-4">
                 <table className="w-full min-w-[620px] text-left text-xs">
-                  <thead className="text-[11px] text-slate-500">
+                  <thead className="text-app text-slate-500">
                     <tr className="border-b border-slate-100">
                       <th className="pb-2 font-medium">Source</th>
                       <th className="pb-2 font-medium">Status</th>

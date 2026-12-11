@@ -288,7 +288,7 @@ export default function SchedulePage() {
                               }`}
                             >
                               <p className="text-xs font-semibold">{timeLabel(shift.start_time)}</p>
-                              <p className="mt-0.5 text-[10px]">{timeLabel(shift.end_time)}</p>
+                              <p className="mt-0.5 text-app">{timeLabel(shift.end_time)}</p>
                             </div>
                           ))}
                       {!weekLoading && day.shifts.length === 0 ? (

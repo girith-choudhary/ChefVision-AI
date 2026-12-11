@@ -28,25 +28,40 @@ type ChatStep = {
 export type ChatExchange = {
   id: number;
   prompt: string;
+  traceId?: string | null;
   ui: UINode;
   attachments: PromptAttachment[];
   sources: ChatSource[];
   calls: ToolCallItem[];
 };
 
+export type ChatSession = {
+  id: string;
+  conversationId: string | null;
+  title: string;
+  startedAt: string;
+  exchanges: ChatExchange[];
+};
+
 async function requestChatStream(
   message: string,
   pageId: string,
+  sessionId: string | null,
   onDelta: (text: string) => void,
   onStep: (step: ChatStep) => void,
   onToolCall: (call: ToolCallItem) => void,
   onToolResult: (id: string, state: "output-available" | "output-error", result?: string, error?: string) => void,
   onVisualGenerating: () => void,
-): Promise<{ ui: UINode; sources: ChatSource[] }> {
+): Promise<{
+  ui: UINode;
+  sources: ChatSource[];
+  traceId: string | null;
+  conversationId: string | null;
+}> {
   const res = await fetch(`${API_URL}/assistant/chat/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ message, page_id: pageId === "home" ? "all" : pageId }),
+    body: JSON.stringify({ message, page_id: pageId, session_id: sessionId }),
   });
   if (!res.ok || !res.body) {
     let detail = `API responded ${res.status}`;
@@ -63,6 +78,8 @@ async function requestChatStream(
   let text = "";
   let renderUi: UINode | null = null;
   let sources: ChatSource[] = [];
+  let traceId: string | null = null;
+  let conversationId: string | null = null;
   let completed = false;
   let hasVisualUi = false;
 
@@ -83,7 +100,13 @@ async function requestChatStream(
     }
     const value = event as Record<string, unknown>;
 
-    if (typeof value.error === "string") throw new Error(value.error);
+    if (typeof value.error === "string") {
+      // Failed runs finalize the trace server-side too; carry its id so the
+      // trace view can bind the errored trace instead of guessing by prompt.
+      const streamError = new Error(value.error) as Error & { traceId?: string };
+      if (typeof value.trace_id === "string") streamError.traceId = value.trace_id;
+      throw streamError;
+    }
     if (value.visual_ui_generating === true) {
       onVisualGenerating();
       return false;
@@ -160,6 +183,12 @@ async function requestChatStream(
       } else if (typeof value.reply === "string" && value.reply.trim()) {
         renderUi = { component: "Text", content: value.reply, size: "sm" };
       }
+      if (typeof value.trace_id === "string") {
+        traceId = value.trace_id;
+      }
+      if (typeof value.conversation_id === "string") {
+        conversationId = value.conversation_id;
+      }
       return true;
     }
     return false;
@@ -192,6 +221,8 @@ async function requestChatStream(
                   }
                 : renderUi,
             sources,
+            traceId,
+            conversationId,
           };
         }
       }
@@ -218,7 +249,8 @@ async function requestAssistantUpload(file: File) {
 }
 
 export function useChatSession(activePage = "home") {
-  const [exchanges, setExchanges] = useState<ChatExchange[]>([]);
+  const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [thinking, setThinking] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<{ prompt: string; attachments: PromptAttachment[] } | null>(null);
   const [pendingText, setPendingText] = useState("");
@@ -230,11 +262,70 @@ export function useChatSession(activePage = "home") {
   const nextIdRef = useRef(0);
   const voiceClientRef = useRef<AssistantVoiceClient | null>(null);
   const voiceIdRef = useRef(0);
+  const voiceSessionIdRef = useRef<string | null>(null);
   const voicePromptRef = useRef("");
   const voiceCallsRef = useRef<ToolCallItem[]>([]);
   const voiceSourcesRef = useRef<ChatSource[]>([]);
+  const conversationIdRef = useRef<string | null>(null);
 
   useEffect(() => () => voiceClientRef.current?.stop(), []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadPersistedSessions = async () => {
+      const response = await fetch(`${API_URL}/assistant/sessions`);
+      if (!response.ok) return;
+      const payload = await response.json() as Array<{
+        id?: unknown;
+        title?: unknown;
+        created_at?: unknown;
+        input?: { content?: unknown } | null;
+        output?: { content?: unknown } | null;
+      }>;
+      if (cancelled || !Array.isArray(payload)) return;
+
+      const persisted = payload
+        .filter((item) => typeof item.id === "string")
+        .map((item, index) => {
+          const prompt = typeof item.input?.content === "string" ? item.input.content : "";
+          const response = typeof item.output?.content === "string" ? item.output.content : "";
+          return {
+            id: `persisted-${item.id}`,
+            conversationId: item.id as string,
+            title: typeof item.title === "string" && item.title.trim() ? item.title : prompt,
+            startedAt: typeof item.created_at === "string" ? item.created_at : new Date().toISOString(),
+            exchanges: response ? [{
+              id: index + 1,
+              prompt,
+              traceId: null,
+              ui: { component: "Text", content: response, size: "base" } as UINode,
+              attachments: [] as PromptAttachment[],
+              sources: [] as ChatSource[],
+              calls: [] as ToolCallItem[],
+            }] : [],
+          };
+        });
+
+      setSessions((current) => {
+        const localByConversation = new Map(
+          current
+            .filter((item) => item.conversationId)
+            .map((item) => [item.conversationId, item])
+        );
+        const merged = [
+          ...current.filter((item) => !item.conversationId),
+          ...persisted.filter((item) => !localByConversation.has(item.conversationId)),
+        ];
+        return merged.sort((left, right) => right.startedAt.localeCompare(left.startedAt));
+      });
+    };
+
+    void loadPersistedSessions().catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const resetVoicePending = () => {
     setThinking(false);
@@ -245,18 +336,44 @@ export function useChatSession(activePage = "home") {
     setPendingVisual(false);
   };
 
+  const upsertSession = (sessionId: string, exchange: ChatExchange, conversationId: string | null) => {
+    setSessions((current) => current.map((item) => item.id === sessionId ? {
+      ...item,
+      conversationId,
+      exchanges: [...item.exchanges, exchange],
+    } : item));
+  };
+
+  const updateSessionTitle = (conversationId: string, title: string) => {
+    setSessions((current) => current.map((item) => item.conversationId === conversationId ? {
+      ...item,
+      title,
+    } : item));
+  };
+
+  const inferTitleInParallel = (conversationId: string) => {
+    void fetch(`${API_URL}/assistant/sessions/${conversationId}/infer-title`, { method: "POST" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const payload = await response.json() as { id?: unknown; title?: unknown };
+        if (typeof payload.id === "string" && typeof payload.title === "string" && payload.title.trim()) {
+          updateSessionTitle(payload.id, payload.title.trim());
+        }
+      })
+      .catch(() => undefined);
+  };
+
   const finishVoiceExchange = (content: string, tone: "default" | "danger" = "default") => {
-    setExchanges((current) => [
-      ...current,
-      {
+    if (voiceSessionIdRef.current) {
+      upsertSession(voiceSessionIdRef.current, {
         id: voiceIdRef.current,
         prompt: voicePromptRef.current,
         ui: { component: "Text", content, size: "base", tone },
         attachments: [],
         sources: voiceSourcesRef.current,
         calls: voiceCallsRef.current,
-      },
-    ]);
+      }, null);
+    }
     resetVoicePending();
     voicePromptRef.current = "";
     voiceCallsRef.current = [];
@@ -266,6 +383,19 @@ export function useChatSession(activePage = "home") {
   const beginVoiceTurn = (prompt: string) => {
     nextIdRef.current += 1;
     voiceIdRef.current = nextIdRef.current;
+    const sessionId = `session-${nextIdRef.current}`;
+    voiceSessionIdRef.current = sessionId;
+    setSessions((current) => [
+      {
+        id: sessionId,
+        conversationId: null,
+        title: prompt,
+        startedAt: new Date().toISOString(),
+        exchanges: [],
+      },
+      ...current,
+    ]);
+    setActiveSessionId(sessionId);
     voicePromptRef.current = prompt;
     voiceCallsRef.current = [];
     voiceSourcesRef.current = [];
@@ -354,9 +484,32 @@ export function useChatSession(activePage = "home") {
     setPendingVisual(false);
     nextIdRef.current += 1;
     const id = nextIdRef.current;
+    const existingSession = sessions.find((item) => item.id === activeSessionId);
+    const sessionId = activeSessionId ?? `session-${id}`;
+    if (!activeSessionId) {
+      setSessions((current) => [
+        {
+          id: sessionId,
+          conversationId: null,
+          title: value,
+          startedAt: new Date().toISOString(),
+          exchanges: [],
+        },
+        ...current,
+      ]);
+    }
+    setActiveSessionId(sessionId);
     const calls: ToolCallItem[] = [];
-    const appendExchange = (ui: UINode, sources: ChatSource[]) => {
-      setExchanges((current) => [...current, { id, prompt: value, ui, attachments, sources, calls }]);
+    const appendExchange = (ui: UINode, sources: ChatSource[], traceId: string | null = null, conversationId: string | null = null) => {
+      upsertSession(sessionId, {
+        id,
+        prompt: value,
+        traceId,
+        ui,
+        attachments,
+        sources,
+        calls,
+      }, conversationId);
       setThinking(false);
       setPendingPrompt(null);
       setPendingVisual(false);
@@ -383,9 +536,10 @@ export function useChatSession(activePage = "home") {
     }
 
     try {
-      const { ui, sources } = await requestChatStream(
+      const { ui, sources, traceId, conversationId } = await requestChatStream(
         value + documentContext,
-        activePage,
+        activePage === "home" ? "all" : activePage,
+        conversationIdRef.current,
         setPendingText,
         (step) => setPendingSteps((current) => [...current.filter((item) => item.id !== step.id), step]),
         (call) => {
@@ -400,14 +554,18 @@ export function useChatSession(activePage = "home") {
         },
         () => setPendingVisual(true),
       );
-      appendExchange(ui, sources);
+      const isFirstTurnInConversation = Boolean(conversationId && !conversationIdRef.current);
+      conversationIdRef.current = conversationId;
+      appendExchange(ui, sources, traceId, conversationId);
+      if (isFirstTurnInConversation && conversationId) inferTitleInParallel(conversationId);
     } catch (error) {
+      const traceId = (error as { traceId?: string } | null)?.traceId ?? null;
       appendExchange({
         component: "Text",
         content: error instanceof Error ? error.message : "Assistant request failed.",
         size: "sm",
         tone: "danger",
-      }, []);
+      }, [], traceId);
     } finally {
       setThinking(false);
       setPendingPrompt(null);
@@ -418,7 +576,14 @@ export function useChatSession(activePage = "home") {
   };
 
   return {
-    exchanges,
+    sessions,
+    activeSessionId,
+    activeSession: sessions.find((item) => item.id === activeSessionId),
+    latestExchange: sessions.find((item) => item.id === activeSessionId)?.exchanges.at(-1),
+    selectSession: (sessionId: string) => {
+      setActiveSessionId(sessionId);
+      conversationIdRef.current = sessions.find((item) => item.id === sessionId)?.conversationId ?? null;
+    },
     thinking,
     pendingPrompt,
     pendingText,

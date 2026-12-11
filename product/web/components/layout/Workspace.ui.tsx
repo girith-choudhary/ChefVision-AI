@@ -1,12 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import ChatPane from "../home/ChatPane";
+import ChatBarLayer from "../chat-layer/ChatBarLayer";
+import MainAgentSurface from "../main/MainAgentSurface";
 import { useChatSession } from "../home/use-chat-session";
 import ObservabilityPage from "../data/ObservabilityPage";
 import { pageComponents, type NavId } from "./workspace.data";
 import { routeSegmentsByNavId } from "./workspace-routes";
-import FloatingChatBar from "./FloatingChatBar.ui";
+import WorkspaceShell from "./WorkspaceShell";
+import { WorkspacePicker } from "../shared/workspace-picker";
+import { workspaceOptions } from "./workspace.data";
+
+const workspacePicker = (
+  activePage: NavId,
+  onPageSelect: (page: NavId) => void,
+) => (
+  <WorkspacePicker
+    instanceId="workspace-picker"
+    onChange={(value) => onPageSelect((value === "all" ? "home" : value) as NavId)}
+    options={workspaceOptions}
+    variant="title"
+    value={activePage === "home" ? "all" : activePage}
+  />
+);
 
 type AppWorkspaceProps = {
   initialPage?: NavId;
@@ -15,8 +31,8 @@ type AppWorkspaceProps = {
 export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps) {
   const [selectedPage, setSelectedPage] = useState<NavId>(initialPage);
   const [displayedPage, setDisplayedPage] = useState<NavId>(initialPage);
+  const [responseMode, setResponseMode] = useState(initialPage === "home");
   const chatSession = useChatSession(selectedPage);
-  const isHome = displayedPage === "home";
 
   useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -25,6 +41,7 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
   function navigateToPage(page: NavId) {
     setSelectedPage(page);
     setDisplayedPage(page);
+    setResponseMode(false);
     window.history.replaceState(
       null,
       "",
@@ -32,36 +49,37 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
     );
   }
 
-  function showChatUi() {
-    setDisplayedPage("home");
+  function showResponseSurface() {
+    setResponseMode(true);
   }
 
   return (
     <>
-      <main className={`min-h-screen w-full ${isHome ? "bg-chrome" : "bg-surface"}`}>
-        {isHome ? (
-          <ChatPane
-            exchanges={chatSession.exchanges}
+      <WorkspaceShell
+        topSection={workspacePicker(displayedPage, navigateToPage)}
+      >
+        {responseMode || displayedPage === "home" ? (
+          <MainAgentSurface
+            activeSession={chatSession.activeSession}
+            activeSessionId={chatSession.activeSessionId}
+            onSessionSelect={chatSession.selectSession}
+            sessions={chatSession.sessions}
             thinking={chatSession.thinking}
             pendingPrompt={chatSession.pendingPrompt}
             pendingText={chatSession.pendingText}
             pendingCalls={chatSession.pendingCalls}
             pendingSteps={chatSession.pendingSteps}
             pendingVisual={chatSession.pendingVisual}
-            queue={chatSession.queue}
-            onSubmit={(value) => void chatSession.submit(value)}
-            onRemoveFromQueue={chatSession.removeFromQueue}
+            onAction={(value) => void chatSession.submit(value)}
           />
-      ) : displayedPage === "data.traces" || displayedPage === "data.uptime" ? (
-        <ObservabilityPage onNavigate={navigateToPage} pageId={displayedPage} />
+        ) : displayedPage === "data.traces" || displayedPage === "data.uptime" ? (
+          <ObservabilityPage onNavigate={navigateToPage} pageId={displayedPage} />
         ) : (() => {
-        const PageComponent = pageComponents[displayedPage];
+          const PageComponent = pageComponents[displayedPage];
           return <PageComponent />;
         })()}
-      </main>
-      <FloatingChatBar
-        activePage={selectedPage === "home" ? "all" : selectedPage}
-        onPageSelect={(value) => navigateToPage((value === "all" ? "home" : value) as NavId)}
+      </WorkspaceShell>
+      <ChatBarLayer
         listening={chatSession.listening}
         onListeningStop={chatSession.stopVoiceSession}
         onMicClick={() => {
@@ -71,11 +89,12 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
           }
           void chatSession.startVoiceSession();
         }}
-        onSubmit={(value) => {
-          showChatUi();
-          void chatSession.submit(value);
+        onSubmit={(value, attachments) => {
+          showResponseSurface();
+          void chatSession.submit(value, attachments);
         }}
       />
     </>
   );
 }
+

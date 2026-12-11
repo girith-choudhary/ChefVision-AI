@@ -2,6 +2,7 @@ import type { NavId } from "./workspace.data";
 
 export const routeSegmentsByNavId: Record<NavId, string> = {
   home: "",
+  agents: "agents",
   inventory: "inventory",
   "inventory.checklist": "inventory-checklist",
   accounting: "accounting",

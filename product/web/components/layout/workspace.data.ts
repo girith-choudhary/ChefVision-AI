@@ -12,9 +12,11 @@ import EnginePage from "../data/engine/EnginePage";
 import UsersPage from "../settings/UsersPage";
 import PermissionsPage from "../settings/PermissionsPage";
 import type { WorkspacePickerOption } from "../shared/workspace-picker";
+import AgentsPage from "../agents/AgentsPage";
 
 export type NavId =
   | "home"
+  | "agents"
   | "inventory"
   | "inventory.checklist"
   | "accounting"
@@ -81,6 +83,7 @@ export const navGroups: Array<{ id: NavId; label: string; items: SectionItem[] }
 
 export const pageComponents: Record<NavId, ComponentType<Record<string, unknown>>> = {
   home: () => null,
+  agents: AgentsPage,
   inventory: InventoryPage,
   "inventory.checklist": ChecklistPage,
   accounting: AccountingPage,
@@ -98,11 +101,8 @@ export const pageComponents: Record<NavId, ComponentType<Record<string, unknown>
 
 export const workspaceOptions: WorkspacePickerOption[] = [
   { value: "all", label: "All", group: "Workspace" },
-  ...navGroups.flatMap((group) =>
-    group.items.map((item) => ({
-      value: item.id,
-      label: item.label,
-      group: group.label,
-    })),
-  ),
+  { value: "agents", label: "Agents", group: "Workspace" },
+  { value: "inventory", label: "Inventory", group: "Workspace" },
+  { value: "accounting", label: "Accounting", group: "Workspace" },
+  { value: "menu.items", label: "Menu", group: "Workspace" },
 ];

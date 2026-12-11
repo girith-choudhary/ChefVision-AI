@@ -166,7 +166,7 @@ function AnimatedBar({
       className={valueLabelClassName}
       dominantBaseline="middle"
       fill={valueLabelColor}
-      fontSize={12}
+      fontSize="var(--app-font-size)"
       fontWeight={600}
       initial={{ opacity: 0 }}
       textAnchor="middle"
@@ -289,7 +289,7 @@ const StaticBar = memo(function StaticBar({
           className={valueLabelClassName}
           dominantBaseline="middle"
           fill={valueLabelColor}
-          fontSize={12}
+          fontSize="var(--app-font-size)"
           fontWeight={600}
           opacity={opacity}
           style={STATIC_LABEL_STYLE}

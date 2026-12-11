@@ -29,6 +29,26 @@ Docs at http://localhost:8000/docs · Health at /health
 | /menu        | menu       | recipes, items, costing (planned)       |
 | /forecasting | forecasting| demand + financial forecasts (planned)  |
 | /timesheet   | timesheet  | clock, schedule (planned)               |
+| /agents      | agents     | background jobs, schedules, event agents |
+
+## Background agents
+
+The `/agents` service stores versioned `AgentSpec` JSON definitions. A spec
+declares its triggers, input/output schemas, and steps (`tool.call`,
+`llm.prompt`, conditions, loops, notifications, events, and output). Runs are
+recorded in Postgres. Temporal is the primary durable executor, Redis Streams
+is the fallback queue and live progress channel, and RabbitMQ fans out domain
+events.
+
+Create an agent with `POST /agents`; create a new immutable version with
+`PUT /agents/{name}/spec`. Assistant tools include `create_agent_spec`,
+`update_agent_spec`, `trigger_background_agent`, and run inspection.
+
+```bash
+docker compose up postgres redis rabbitmq temporal temporal-ui gateway
+curl -X POST localhost:8000/agents/system.health_check/trigger \
+  -H 'content-type: application/json' -d '{"payload":{"hello":"world"}}'
+```
 
 ## Isolation rules
 

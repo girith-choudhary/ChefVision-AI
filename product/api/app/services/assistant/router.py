@@ -2,14 +2,15 @@ from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, WebSock
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+from uuid import UUID
 
 from app.core.db import get_session
 from app.services.accounting.document_ingestion import ingest_accounting_document
 from app.services.assistant.ai_tool import ai_tool
 from app.services.assistant import tools
 from app.services.assistant.tool_registry import register_router
-from app.services.assistant.tool_registry import ChatPageId
 from app.services.assistant.voice import voice_session
+from app.services.traces import service as trace_service
 
 router = APIRouter(tags=["assistant"])
 
@@ -19,7 +20,8 @@ class ChatIn(BaseModel):
 
 
 class ChatStreamIn(ChatIn):
-    page_id: ChatPageId | None = None
+    page_id: str | None = None
+    session_id: UUID | None = None
 
 
 @router.post("/chat")
@@ -41,7 +43,8 @@ async def chat_stream(
             payload.message,
             session,
             app=request.app,
-            page_id=payload.page_id or "all",
+            page_id=payload.page_id,
+            conversation_id=payload.session_id,
         ),
         media_type="text/event-stream",
         headers={
@@ -76,3 +79,17 @@ async def voice(
 
 
 register_router(router)
+
+
+@router.get("/sessions")
+async def list_sessions(session: AsyncSession = Depends(get_session)):
+    return await trace_service.get_chat_sessions(session)
+
+
+@router.post("/sessions/{conversation_id}/infer-title")
+async def infer_session_title(
+    conversation_id: UUID,
+    session: AsyncSession = Depends(get_session),
+):
+    title = await tools.infer_session_title(session, conversation_id)
+    return {"id": str(conversation_id), "title": title}

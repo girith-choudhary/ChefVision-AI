@@ -111,14 +111,14 @@ export default function KernelEditor() {
               onClick={() => setPickerOpen((open) => !open)}
               className="flex w-full min-w-56 cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left transition-colors hover:bg-slate-50"
             >
-              <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-900 text-[10px] font-bold tabular-nums text-white">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-900 text-app font-bold tabular-nums text-white">
                 {String(selected?.order ?? 1).padStart(2, "0")}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-slate-900">
                   {selected?.title ?? "Select stage"}
                 </span>
-                <span className="block truncate text-[10px] text-slate-500">{selected?.detail}</span>
+                <span className="block truncate text-app text-slate-500">{selected?.detail}</span>
               </span>
               <span className={`size-1.5 shrink-0 rounded-full ${dirty ? "bg-amber-500" : "bg-transparent"}`} />
             </button>
@@ -146,7 +146,7 @@ export default function KernelEditor() {
                       }`}
                     >
                       <span
-                        className={`flex size-6 shrink-0 items-center justify-center rounded-md text-[10px] font-bold tabular-nums ${
+                        className={`flex size-6 shrink-0 items-center justify-center rounded-md text-app font-bold tabular-nums ${
                           active ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-500"
                         }`}
                       >
@@ -157,7 +157,7 @@ export default function KernelEditor() {
                           <span className="truncate text-xs font-semibold text-slate-900">{stage.title}</span>
                           {stageDirty ? <span className="size-1.5 shrink-0 rounded-full bg-amber-500" /> : null}
                         </span>
-                        <span className="block truncate text-[10px] text-slate-500">{stage.detail}</span>
+                        <span className="block truncate text-app text-slate-500">{stage.detail}</span>
                       </span>
                     </button>
                   );

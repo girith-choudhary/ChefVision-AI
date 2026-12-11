@@ -109,7 +109,7 @@ export default function StockPage() {
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
             <Panel title="Stock on hand">
               <div className="-mx-4 overflow-x-auto px-4">
-                <table className="w-full min-w-[900px] text-left text-[12px]">
+                <table className="w-full min-w-[900px] text-left text-app">
                   <thead className="text-slate-500">
                     <tr className="border-b border-slate-100">
                       <th className="pb-2 pr-3 font-medium">Item</th>
@@ -137,10 +137,10 @@ export default function StockPage() {
                           <td className="py-2.5 pr-3 text-right tabular-nums text-slate-900">{order ? `${order} ${item.unit}` : "—"}</td>
                           <td className="py-2.5 pr-3 text-right tabular-nums text-slate-600">{money(item.unitCost, 2)}</td>
                           <td className="py-2.5 pr-3 text-right font-semibold tabular-nums text-slate-900">{money(item.quantity * item.unitCost)}</td>
-                          <td className="py-2.5 pr-3 text-[11px] text-slate-400">{item.conversion}</td>
+                          <td className="py-2.5 pr-3 text-app text-slate-400">{item.conversion}</td>
                           <td className="py-2.5">
                             <div className="flex items-center gap-1.5">
-                              <span className="truncate text-[11px] text-slate-500">{item.costSource}</span>
+                              <span className="truncate text-app text-slate-500">{item.costSource}</span>
                               {item.priceChange !== 0 ? (
                                 item.priceChange > 0 ? <ArrowUpRight className="h-3 w-3 shrink-0 text-rose-500" aria-label={`Price up ${item.priceChange}%`} /> : <ArrowDownRight className="h-3 w-3 shrink-0 text-emerald-500" aria-label={`Price down ${Math.abs(item.priceChange)}%`} />
                               ) : null}
@@ -161,11 +161,11 @@ export default function StockPage() {
                     <li key={item.id} className="flex min-w-0 items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2">
                       <div className="min-w-0">
                         <div className="truncate text-xs font-semibold text-slate-900">{item.name}</div>
-                        <div className="truncate text-[11px] text-slate-500">{item.supplier} · {item.outlet}</div>
+                        <div className="truncate text-app text-slate-500">{item.supplier} · {item.outlet}</div>
                       </div>
                       <div className="shrink-0 text-right">
                         <div className="text-xs font-bold tabular-nums text-amber-700">{Math.ceil(item.target - item.quantity)} {item.unit}</div>
-                        <div className="text-[11px] tabular-nums text-slate-500">{money(item.unitCost * (item.target - item.quantity))}</div>
+                        <div className="text-app tabular-nums text-slate-500">{money(item.unitCost * (item.target - item.quantity))}</div>
                       </div>
                     </li>
                   ))}
@@ -179,7 +179,7 @@ export default function StockPage() {
                       <li key={item.id} className="flex min-w-0 items-center justify-between gap-3">
                         <div className="min-w-0 truncate text-xs font-medium text-slate-700">{item.name}</div>
                         <div className="flex shrink-0 items-center gap-2">
-                          <span className="text-[11px] tabular-nums text-slate-500">{gap > 0 ? "+" : ""}{gap} {item.unit}</span>
+                          <span className="text-app tabular-nums text-slate-500">{gap > 0 ? "+" : ""}{gap} {item.unit}</span>
                           <StatusBadge label={gap > 0 ? "Leak risk" : "On target"} tone={gap > 0 ? "rose" : "emerald"} />
                         </div>
                       </li>
@@ -192,11 +192,11 @@ export default function StockPage() {
                   {priceRisk.map((item) => (
                     <li key={item.id} className="flex min-w-0 items-center justify-between gap-3">
                       <span className="min-w-0 truncate text-xs font-medium text-slate-700">{item.name}</span>
-                      <span className={`shrink-0 text-[11px] font-semibold tabular-nums ${item.priceChange >= 0 ? "text-rose-600" : "text-emerald-600"}`}>{item.priceChange > 0 ? "+" : ""}{item.priceChange}%</span>
+                      <span className={`shrink-0 text-app font-semibold tabular-nums ${item.priceChange >= 0 ? "text-rose-600" : "text-emerald-600"}`}>{item.priceChange > 0 ? "+" : ""}{item.priceChange}%</span>
                     </li>
                   ))}
                 </ul>
-                <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3 text-[11px] font-medium text-slate-500">
+                <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3 text-app font-medium text-slate-500">
                   <PackageCheck className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
                   {visible.filter((item) => item.posConnected).length}/{visible.length} POS-linked
                 </div>
@@ -218,7 +218,7 @@ export default function StockPage() {
                     type="button"
                     onClick={() => toggleSheetCategory(option)}
                     aria-pressed={active}
-                    className={`rounded-full px-3 py-1.5 text-[11px] font-semibold outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${active ? "bg-slate-900 text-white hover:bg-slate-900" : "border border-slate-200 bg-surface text-slate-600"}`}
+                    className={`rounded-full px-3 py-1.5 text-app font-semibold outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-emerald-500/50 ${active ? "bg-slate-900 text-white hover:bg-slate-900" : "border border-slate-200 bg-surface text-slate-600"}`}
                   >
                     {option}
                   </button>
@@ -226,7 +226,7 @@ export default function StockPage() {
               })}
             </div>
             <div className="-mx-4 overflow-x-auto px-4">
-              <table className="w-full min-w-[620px] text-left text-[12px]">
+              <table className="w-full min-w-[620px] text-left text-app">
                 <thead className="text-slate-500">
                   <tr className="border-b border-slate-100">
                     <th className="pb-2 pr-3 font-medium">Item</th>
@@ -273,13 +273,13 @@ export default function StockPage() {
                     <div className="min-w-0 text-xs font-bold text-slate-900">{sheet.location}</div>
                     <StatusBadge label={sheet.status} tone="emerald" />
                   </div>
-                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                  <div className="mt-1 flex items-center justify-between gap-2 text-app text-slate-500">
                     <span>{sheet.date} · {sheet.id}</span>
                     <span className="font-semibold tabular-nums text-rose-600">{signedMoney(sheet.varianceCost ?? 0, 2)}</span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {sheet.items.filter((item) => item.wasteReason).map((item) => (
-                      <span key={item.id} className="rounded bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-600">{item.name}: {item.wasteReason}</span>
+                      <span key={item.id} className="rounded bg-slate-100 px-2 py-1 text-app font-medium text-slate-600">{item.name}: {item.wasteReason}</span>
                     ))}
                   </div>
                 </li>
@@ -293,7 +293,7 @@ export default function StockPage() {
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
           <Panel title="Opening, closing and flow">
             <div className="-mx-4 overflow-x-auto px-4">
-              <table className="w-full min-w-[640px] text-left text-[12px]">
+              <table className="w-full min-w-[640px] text-left text-app">
                 <thead className="text-slate-500">
                   <tr className="border-b border-slate-100">
                     <th className="pb-2 pr-3 font-medium">Period</th>
@@ -323,11 +323,11 @@ export default function StockPage() {
             <Panel title="Stock flow">
               <div className="grid grid-cols-2 gap-3 text-center">
                 <div className="rounded-lg bg-slate-50 p-3">
-                  <div className="text-[11px] text-slate-500">Purchased</div>
+                  <div className="text-app text-slate-500">Purchased</div>
                   <div className="text-base font-bold text-slate-900">{money(latest.purchased)}</div>
                 </div>
                 <div className="rounded-lg bg-slate-50 p-3">
-                  <div className="text-[11px] text-slate-500">Used</div>
+                  <div className="text-app text-slate-500">Used</div>
                   <div className="text-base font-bold text-slate-900">{money(latest.used)}</div>
                 </div>
               </div>
@@ -337,13 +337,13 @@ export default function StockPage() {
                 {[...visible].sort((a, b) => b.quantity * b.unitCost - a.quantity * a.unitCost).slice(0, 5).map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-3">
                     <span className="min-w-0 truncate text-xs font-medium text-slate-700">{item.name}</span>
-                    <span className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-900">{money(item.quantity * item.unitCost)}</span>
+                    <span className="shrink-0 text-app font-semibold tabular-nums text-slate-900">{money(item.quantity * item.unitCost)}</span>
                   </li>
                 ))}
               </ul>
             </Panel>
             <Panel title="Usage reports">
-              <div className="flex items-center gap-2 text-[11px] font-medium text-rose-600">
+              <div className="flex items-center gap-2 text-app font-medium text-rose-600">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 {signedMoney(varianceCost)} actual vs theoretical
               </div>

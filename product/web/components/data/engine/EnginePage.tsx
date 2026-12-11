@@ -205,7 +205,7 @@ export default function EnginePage() {
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold text-slate-900">{source.name}</p>
-                      <span className={`mt-1 inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold ${stateStyles[state]}`}>
+                      <span className={`mt-1 inline-flex rounded px-1.5 py-0.5 text-app font-semibold ${stateStyles[state]}`}>
                         {paused ? "Paused" : state === "connected" ? "Connected" : state === "attention" ? "Needs setup" : "Offline"}
                       </span>
                     </div>
@@ -224,7 +224,7 @@ export default function EnginePage() {
                     {source.capabilities.map((capability) => (
                       <span
                         key={capability}
-                        className="inline-flex min-w-0 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600"
+                        className="inline-flex min-w-0 rounded-md bg-slate-100 px-2 py-1 text-app font-medium text-slate-600"
                       >
                         {capability}
                       </span>

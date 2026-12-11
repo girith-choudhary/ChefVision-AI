@@ -25,6 +25,18 @@ class Settings(BaseSettings):
     voice_output_sample_rate: int = 24_000
     document_classification_text_limit: int = 120_000
     cors_origins: list[str] = ["*"]
+    agents_runtime_enabled: bool = False
+    agents_temporal_enabled: bool = False
+    agents_scheduler_enabled: bool = False
+    agents_rabbit_consumer_enabled: bool = False
+    redis_url: str = "redis://localhost:6379/0"
+    rabbitmq_url: str = "amqp://guest:guest@localhost:5672/%2F"
+    temporal_host: str = "localhost:7233"
+    temporal_namespace: str = "default"
+    temporal_task_queue: str = "chefvision-agents"
+    agents_redis_stream: str = "agents:jobs"
+    agents_rabbit_exchange: str = "chefvision.events"
+    agents_max_redis_attempts: int = 3
 
     model_config = {
         "env_file": API_ROOT / ".env",

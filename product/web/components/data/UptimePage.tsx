@@ -204,7 +204,7 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
         ].map(([label, value]) => (
           <div key={label} className="flex shrink-0 flex-col">
             <span className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</span>
-            <span className="mt-0.5 text-[11px] font-semibold text-slate-800">{value}</span>
+            <span className="mt-0.5 text-app font-semibold text-slate-800">{value}</span>
           </div>
         ))}
       </div>
@@ -217,8 +217,8 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
               <div key={`${parameter.in}-${parameter.name}`}>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-sm font-semibold text-slate-900">{parameter.name}</span>
-                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500">{parameter.in}</span>
-                  {parameter.required ? <span className="text-[10px] font-bold uppercase text-rose-500">required</span> : null}
+                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-app font-bold uppercase text-slate-500">{parameter.in}</span>
+                  {parameter.required ? <span className="text-app font-bold uppercase text-rose-500">required</span> : null}
                 </div>
                 <p className="mt-1 font-mono text-xs text-slate-500">{schemaLabel(parameter.schema)}</p>
                 {parameter.description ? <p className="mt-1 text-xs text-slate-600">{parameter.description}</p> : null}
@@ -248,7 +248,7 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
             <>
               <Check className="size-4 text-emerald-600" />
               <span className="font-mono text-sm font-semibold text-slate-900">{activeEndpoint.mcp.tool_name ?? activeEndpoint.id}</span>
-              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-500">
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-app font-bold uppercase text-slate-500">
                 {activeEndpoint.mcp.read_only ? "Read-only" : "Write"}
               </span>
             </>
@@ -357,7 +357,7 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
               { label: "Last checked", value: dbStatus ? new Date(dbStatus.checked_at).toLocaleTimeString() : "—" },
             ].map((item) => (
               <div key={item.label} className="rounded-xl bg-slate-50 px-4 py-3">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{item.label}</p>
+                <p className="text-app font-bold uppercase tracking-wide text-slate-400">{item.label}</p>
                 <p className="mt-1 text-sm font-semibold text-slate-900">{item.value}</p>
               </div>
             ))}
@@ -455,7 +455,7 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
             <section key={group} className="space-y-3">
               <div className="flex items-center gap-3">
                 <h2 className="font-display text-sm font-bold capitalize text-slate-900">{group}</h2>
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">{endpoints.length}</span>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-app font-bold text-slate-500">{endpoints.length}</span>
                 <div className="h-px flex-1 bg-slate-100" />
               </div>
               <div className="overflow-hidden rounded-2xl border border-slate-100 bg-white">
@@ -471,7 +471,7 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
                           expanded ? "bg-slate-50/70" : ""
                         }`}
                       >
-                        <span className={`w-16 shrink-0 rounded-md px-2 py-1 text-center text-[10px] font-bold ring-1 ${METHOD_STYLES[endpoint.method]}`}>
+                        <span className={`w-16 shrink-0 rounded-md px-2 py-1 text-center text-app font-bold ring-1 ${METHOD_STYLES[endpoint.method]}`}>
                           {endpoint.method}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -480,18 +480,18 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
                         </div>
                         <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
                           {endpoint.mcp.exposed ? (
-                            <span className="inline-flex items-center rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                            <span className="inline-flex items-center rounded-md bg-violet-50 px-1.5 py-0.5 text-app font-semibold text-violet-700">
                               <Sparkles className="mr-1 size-3" />
                               MCP
                             </span>
                           ) : null}
                           {endpoint.db_tables.slice(0, 2).map((table) => (
-                            <span key={table} className="rounded-md bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+                            <span key={table} className="rounded-md bg-slate-50 px-1.5 py-0.5 font-mono text-app text-slate-500">
                               {table}
                             </span>
                           ))}
                           {endpoint.status_codes.some((code) => code >= 500) ? (
-                            <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">5xx</span>
+                            <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-app font-semibold text-rose-700">5xx</span>
                           ) : null}
                         </div>
                         <ChevronDown className={`size-4 shrink-0 text-slate-400 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`} />

@@ -1,16 +1,6 @@
 "use client";
 
-import {
-  Boxes,
-  ChevronsUpDown,
-  Database,
-  ReceiptText,
-  Shield,
-  Sparkles,
-  TrendingUp,
-  Utensils,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronsUpDown } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,26 +15,18 @@ export type WorkspacePickerOption = {
   group: string;
 };
 
-const groupIcons: Record<string, LucideIcon> = {
-  Workspace: Sparkles,
-  Inventory: Boxes,
-  Accounting: ReceiptText,
-  Menu: Utensils,
-  Forecasting: TrendingUp,
-  Data: Database,
-  Settings: Shield,
-};
-
 export function WorkspacePicker({
   instanceId,
   options,
   value,
   onChange,
+  variant = "button",
 }: {
   instanceId?: string;
   options: WorkspacePickerOption[];
   value: string;
   onChange: (value: string) => void;
+  variant?: "button" | "title";
 }) {
   const current = options.find((option) => option.value === value);
 
@@ -54,23 +36,31 @@ export function WorkspacePicker({
         <button
           aria-label="Switch workspace view"
           id={instanceId ? `${instanceId}-trigger` : undefined}
-          className="flex h-9 shrink-0 items-center gap-2 rounded-full bg-white px-3 text-sm font-semibold text-slate-600 ring-1 ring-black/10 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          className={
+            variant === "title"
+              ? "flex min-w-0 items-center gap-2 text-left font-display text-xl tracking-tight text-slate-900 outline-none transition-colors hover:text-slate-700 sm:text-2xl"
+              : "flex h-9 shrink-0 items-center gap-2 rounded-full bg-white px-3 text-sm font-semibold text-slate-600 outline-none transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-0"
+          }
           type="button"
         >
-          <span className="max-w-32 truncate">{current?.label ?? "Home"}</span>
-          <ChevronsUpDown aria-hidden="true" className="size-4 text-slate-400" />
+          <span className={variant === "title" ? "truncate" : "max-w-32 truncate"}>
+            {current?.label ?? "Home"}
+          </span>
+          <ChevronsUpDown
+            aria-hidden="true"
+            className={variant === "title" ? "size-5 text-slate-400" : "size-4 text-slate-400"}
+          />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
         id={instanceId ? `${instanceId}-content` : undefined}
-        className="z-[110] flex max-h-80 w-56 flex-col gap-1 overflow-y-auto border-slate-200 bg-white p-1.5 text-slate-900 ring-1 ring-slate-200"
-        side="top"
+        className="z-[110] flex max-h-80 w-72 flex-col gap-1 overflow-y-auto border-0 bg-white p-1.5 font-display text-xl tracking-tight text-slate-900 sm:text-2xl"
+        side="bottom"
         sideOffset={8}
       >
-        {options.map((option) => {
-          const Icon = groupIcons[option.group] ?? Sparkles;
-          return (
+        <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+          {options.map((option) => (
           <DropdownMenuRadioItem
               className={`flex items-center gap-2 rounded-lg py-2 px-2 text-left focus:bg-slate-100 focus:text-slate-900 [&>span:first-child]:hidden ${
               option.value === value
@@ -81,13 +71,12 @@ export function WorkspacePicker({
             onSelect={() => onChange(option.value)}
             value={option.value}
           >
-              <Icon aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
-              <span className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-slate-700">
+              <span className="min-w-0 flex-1 truncate text-left text-xl tracking-tight sm:text-2xl">
               {option.label}
             </span>
           </DropdownMenuRadioItem>
-          );
-        })}
+          ))}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

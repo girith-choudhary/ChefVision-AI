@@ -95,12 +95,12 @@ function UploadedFilesPanel({ documents, selectedId, onSelect }: {
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-slate-900">{document.filename}</span>
-                  <span className="block truncate text-[11px] text-slate-500">
+                  <span className="block truncate text-app text-slate-500">
                     {document.classification} · {formatBytes(document.size_bytes)} · {formatExtractionMethod(document.extraction_method)}
                   </span>
                 </span>
                 {document.target_table ? (
-                  <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                  <span className="shrink-0 rounded bg-slate-100 px-2 py-0.5 text-app font-semibold text-slate-600">
                     {document.target_table}
                   </span>
                 ) : null}
@@ -117,7 +117,7 @@ function UploadedFilesPanel({ documents, selectedId, onSelect }: {
                   ["Destination", selected.target_table ? `${selected.target_table} #${selected.target_id ?? "—"}` : "As-is"],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-lg bg-slate-50 p-2.5">
-                    <p className="text-[11px] font-semibold text-slate-500">{label}</p>
+                    <p className="text-app font-semibold text-slate-500">{label}</p>
                     <p className="mt-0.5 truncate text-sm font-medium text-slate-900">{value}</p>
                   </div>
                 ))}
@@ -125,7 +125,7 @@ function UploadedFilesPanel({ documents, selectedId, onSelect }: {
 
               <div>
                 <p className="text-xs font-semibold text-slate-500">Extracted fields</p>
-                <pre className="mt-1.5 max-h-40 overflow-auto rounded-lg bg-slate-50 p-3 text-[11px] leading-5 text-slate-700">
+                <pre className="mt-1.5 max-h-40 overflow-auto rounded-lg bg-slate-50 p-3 text-app leading-5 text-slate-700">
                   {JSON.stringify(fields, null, 2)}
                 </pre>
               </div>
@@ -304,7 +304,7 @@ export default function DataPage() {
                 }`}
               >
                 <span className="min-w-0 flex-1 truncate">{table.name}</span>
-                <span className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-400">
+                <span className="shrink-0 text-app font-semibold tabular-nums text-slate-400">
                   {table.rows_count}
                 </span>
                 {selected ? <Check className="size-3.5 shrink-0" /> : null}

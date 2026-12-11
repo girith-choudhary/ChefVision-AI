@@ -1,11 +1,15 @@
 import json
 import time
+import traceback
+from uuid import UUID
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.traces.models import AIConversation, AIMessage
 from app.services.traces import service as trace_service
 from app.services.traces.service import ChatTraceContext, SpanContext
 from app.services.assistant.tool_registry import (
@@ -147,7 +151,7 @@ async def run_chat(
             usage=usage,
         )
         yield ("final", reply)
-    except Exception as exc:
+    except BaseException as exc:
         await trace_service.fail_llm_span(session, span_context, error=exc)
         raise
 
@@ -164,6 +168,63 @@ def _extract_final_text(event: dict) -> str:
     return "".join(texts)
 
 
+async def infer_session_title(
+    session: AsyncSession,
+    conversation_id: UUID,
+    *,
+    provider: Provider = DEFAULT_PROVIDER,
+) -> str | None:
+    conversation = await session.get(AIConversation, conversation_id)
+    if conversation is None:
+        return None
+
+    message_filters = [AIMessage.conversation_id == conversation_id]
+    input_message = (await session.scalars(
+        select(AIMessage)
+        .where(*message_filters, AIMessage.role == "user")
+        .order_by(AIMessage.created_at.asc())
+        .limit(1)
+    )).first()
+    output_message = (await session.scalars(
+        select(AIMessage)
+        .where(*message_filters, AIMessage.role == "assistant")
+        .order_by(AIMessage.created_at.asc())
+        .limit(1)
+    )).first()
+    if input_message is None or output_message is None:
+        return None
+
+    naming_message = (
+        f"Input: {input_message.content or ''}\n\n"
+        f"Output: {(output_message.content or '')[:1200]}\n\n"
+        "Create a specific session title of at most six words."
+    )
+    headers, payload = _provider_request(
+        provider,
+        naming_message,
+        stream=False,
+        system=(
+            "Create a concise session title from the exchange. "
+            "Return only the title. Do not use quotes or punctuation at the end."
+        ),
+        temperature=0,
+    )
+    payload["max_output_tokens"] = 64
+
+    async with httpx.AsyncClient(timeout=20) as client:
+        response = await client.post(provider.url, headers=headers, json=payload)
+        response.raise_for_status()
+        title_lines = _extract_final_text(response.json()).strip().splitlines()
+        title = next((line.strip() for line in title_lines if line.strip()), "")[:80].strip()
+
+    if not title:
+        return None
+
+    conversation.title = title
+    await session.commit()
+    return title
+
+
 async def select_tools(
     provider: Provider,
     message: str,
@@ -173,15 +234,23 @@ async def select_tools(
     session: AsyncSession | None = None,
     trace_context: ChatTraceContext | None = None,
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Ask the provider to choose every service tool needed for the request."""
+    """Ask the provider to choose the optional service tools needed for the request."""
     if not tools:
+        return []
+
+    greeting = message.strip().lower()
+    if greeting in {"hi", "hey", "hello", "yo", "howdy"} or greeting.rstrip("!.? ") in {
+        "good morning",
+        "good afternoon",
+        "good evening",
+    }:
         return []
 
     selection_message = (
         f"{message}\n\n"
-        "This request is about restaurant operations. Act as a restaurant operator or manager. "
-        "Assess the registered tools provided for this request and call at least one; call every relevant tool area. "
-        "Do not reply directly and do not ask what operations means."
+        "Assess whether the registered tools are needed for this request. "
+        "Call only tools required to answer or perform the action. "
+        "If none are needed, return no tool calls."
     )
     headers, payload = _provider_request(
         provider,
@@ -190,11 +259,11 @@ async def select_tools(
         stream=False,
         system=(
             "You are a restaurant operator or manager answering as AskCarmel. "
-            "Your task is to use the registered service tools and give the user all useful restaurant information. "
-            "Every request means restaurant operations unless the user explicitly asks about another subject. "
-            "First assess every provided tool area for facts that could contribute. "
-            "For restaurant requests, call at least one tool. For broad requests, call every relevant provided tool area. "
-            f"The current workspace page is {page_id or 'all'}; use only the provided tools. "
+            "The provided tools are available, but optional. Use a tool only when the request "
+            "needs live restaurant data or an action. Greetings and general conversation need no tool. "
+            f"The current workspace page is {page_id or 'all'} and limits which tools are available. "
+            "Use only the provided tools. When a request clearly needs data or an action, call every "
+            "relevant provided tool needed to answer it. "
             "If different areas are needed, call each tool once. "
             "Use current-year and current-week dates for unspecified ranges. "
             "Never say you lack live access and never ask the user whether they mean restaurant operations."
@@ -241,7 +310,7 @@ async def select_tools(
             usage=event.get("response", {}).get("usage") or event.get("usage"),
         )
         return selected_tools
-    except Exception as exc:
+    except BaseException as exc:
         await trace_service.fail_llm_span(session, span, error=exc)
         raise
 
@@ -293,6 +362,7 @@ async def stream_chat(
     provider: Provider = DEFAULT_PROVIDER,
     app: Any = None,
     page_id: ChatPageId | None = None,
+    conversation_id: UUID | None = None,
 ):
     """Downstream 2 — SSE: wrap the same upstream in `data: {...}` events.
 
@@ -304,7 +374,12 @@ async def stream_chat(
     """
     try:
         yield _step("working", "Working on it", "running")
-        trace_context = await trace_service.start_chat_turn(session, message, channel="chat")
+        trace_context = await trace_service.start_chat_turn(
+            session,
+            message,
+            channel="chat",
+            conversation_id=conversation_id,
+        )
         reply = "Empty response."
         prompt = message
         sources: list[dict[str, str]] = []
@@ -410,12 +485,21 @@ async def stream_chat(
             reply=reply,
             render_ui=render_ui,
         )
+    except GeneratorExit as exc:
+        await trace_service.fail_chat_turn(session, trace_context, error=exc)
+        raise
     except Exception as exc:  # surface upstream failures as an SSE error event
         await trace_service.fail_chat_turn(session, trace_context, error=exc)
         yield _step("working", "Working on it", "error")
-        yield _sse({"error": str(exc)})
+        yield _sse({
+            "error": str(exc),
+            **({"trace_id": str(trace_context.trace_id)} if trace_context else {}),
+        })
         yield "data: [DONE]\n\n"
         return
+    except BaseException as exc:
+        await trace_service.fail_chat_turn(session, trace_context, error=exc)
+        raise
 
     yield _sse({
         "done": True,
@@ -423,6 +507,7 @@ async def stream_chat(
         "render_ui": render_ui,
             "sources": sources,
         "trace_id": str(trace_id) if trace_id else None,
+        **({"conversation_id": str(trace_context.conversation_id)} if trace_context else {}),
     })
     yield "data: [DONE]\n\n"
 
