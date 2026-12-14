@@ -10,8 +10,10 @@ class Settings(BaseSettings):
     app_name: str = "ChefVision API"
     database_url: str = "postgresql://localhost:5432/chefvision"
     debug: bool = True
+    meta_base_url: str = "https://api.meta.ai/v1"
     meta_api: str = ""  # META_API from .env — Meta (Llama) API key
-    meta_model: str = "Llama-4-Maverick-17B-128E-Instruct-FP8"
+    meta_model: str = "muse-spark-1.3-contributor"
+    meta_sam_model: str = "sam-3.1"
     subq_api_key: str = ""
     subq_base_url: str = "https://api.subq.ai/v1"
     subq_decision_model: str = "subq-snap-1.3"

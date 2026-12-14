@@ -53,7 +53,7 @@ export default function EquipmentPage() {
   const repairCost = serviceRecords.reduce((sum, record) => sum + record.cost, 0);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <PageHeader title="Equipment" />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

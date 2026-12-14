@@ -68,7 +68,7 @@ function ChartCard({
 
 export default function CostPage() {
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {costFigures.map((figure) => (
           <article key={figure.label} className="rounded-xl border border-slate-100 bg-surface p-4">

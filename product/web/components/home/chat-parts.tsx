@@ -111,19 +111,23 @@ export function ChatLoading({ steps }: { steps: ChatStep[] }) {
   if (steps.length === 0) return null;
 
   return (
-    <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-3">
+    <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-zinc-900">
       <div className="space-y-2">
         {steps.map((step) => (
           <div className="flex items-center gap-2" key={step.id}>
             <span
               className={cn(
                 "flex size-4 items-center justify-center rounded-full",
-                step.status === "done" ? "bg-emerald-100 text-emerald-700" : step.status === "running" ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-400"
+                step.status === "done"
+                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
+                  : step.status === "running"
+                    ? "bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300"
+                    : "bg-slate-100 text-slate-400 dark:bg-white/10 dark:text-zinc-400"
               )}
             >
               {step.status === "done" ? <Check className="size-2.5" /> : <Play className="size-2" />}
             </span>
-            <span className="text-sm text-slate-700">{step.label}</span>
+            <span className="text-sm text-slate-700 dark:text-zinc-200">{step.label}</span>
           </div>
         ))}
       </div>

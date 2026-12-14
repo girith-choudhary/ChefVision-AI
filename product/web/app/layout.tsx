@@ -21,19 +21,46 @@ export const viewport: Viewport = {
   // The app is light-only. Without this, iOS dark mode paints the
   // home-indicator strip / canvas behind the page black (visible when
   // Safari's toolbar collapses while scrolled).
-  colorScheme: "light",
+  colorScheme: "light dark",
   // Must match the app chrome (--color-chrome in globals.css): in regular
   // Safari the page does not paint under the status bar, and Safari tints
   // that strip (and the area behind the home indicator) from theme-color.
-  themeColor: "#ecfdf5",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ecfdf5" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+  ],
 };
 
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(() => {
+              try {
+                const stored = localStorage.getItem("theme");
+                const isDark = stored ? stored === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+                document.documentElement.classList.toggle("dark", isDark);
+                document.documentElement.classList.toggle("light", !isDark);
+                document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+                const updateThemeColor = () => {
+                  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+                    meta.setAttribute("content", isDark ? "#000000" : "#ecfdf5");
+                    meta.removeAttribute("media");
+                  });
+                };
+                if (document.readyState === "loading") {
+                  document.addEventListener("DOMContentLoaded", updateThemeColor, { once: true });
+                } else {
+                  updateThemeColor();
+                }
+              } catch {}
+            })();`,
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link

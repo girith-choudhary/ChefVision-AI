@@ -54,7 +54,7 @@ export default function ChecklistPage() {
   const record = (id: string, pass: boolean) => setResults((current) => ({ ...current, [id]: pass }));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <PageHeader title="Checklist" />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

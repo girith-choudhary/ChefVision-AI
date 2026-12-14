@@ -2,13 +2,17 @@ import json
 import time
 import traceback
 from uuid import UUID
-from dataclasses import dataclass
 from typing import Any
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.assistant.client import (
+    DEFAULT_PROVIDER,
+    MetaProvider,
+    meta_llm,
+    stream_meta_llm,
+)
 from app.services.traces.models import AIConversation, AIMessage
 from app.services.traces import service as trace_service
 from app.services.traces.service import ChatTraceContext, SpanContext
@@ -20,73 +24,9 @@ from app.services.assistant.tool_registry import (
 )
 from app.services.assistant.visual_ui import build_visual_ui
 
-@dataclass(frozen=True)
-class Provider:
-    """Upstream LLM provider — just a URL + API key (+ model)."""
-
-    name: str
-    url: str
-    api_key: str
-    model: str
-
-
-# TODO: move to settings / env (CARMEL_LLM_API_KEY), don't hardcode.
-DEFAULT_PROVIDER = Provider(
-    name="meta",
-    url="https://api.meta.ai/v1/responses",
-    api_key="LLM_1901469887681782_2USbqvNtjMO3KAIOYAsMV2XfTRs",
-    model="muse-spark-1.3-contributor",
-)
-
-# Backwards-compat aliases.
-META_URL = DEFAULT_PROVIDER.url
-META_MODEL = DEFAULT_PROVIDER.model
-META_API_KEY = DEFAULT_PROVIDER.api_key
-
-
-def _provider_request(
-    provider: Provider,
-    message: str,
-    *,
-    tools: list[dict[str, Any]] | None = None,
-    stream: bool = True,
-    system: str | None = None,
-    temperature: float = 1,
-) -> tuple[dict, dict]:
-    headers = {
-        "Authorization": f"Bearer {provider.api_key}",
-        "Content-Type": "application/json",
-        "Accept": "text/event-stream",
-    }
-    input_value: list[dict[str, str]] = []
-    if system:
-        input_value.append({"role": "system", "content": system})
-    input_value.append({"role": "user", "content": message})
-
-    payload = {
-        "model": provider.model,
-        "input": input_value,
-        "stream": stream,
-        "temperature": temperature,
-        "max_output_tokens": 32000,
-        "top_p": 1,
-        "reasoning": {"effort": "low"},
-    }
-    if tools:
-        payload["tools"] = tools
-        payload["tool_choice"] = "auto"
-        payload["max_output_tokens"] = 4000
-
-    return headers, payload
-
-
-def _meta_request(message: str) -> tuple[dict, dict]:
-    return _provider_request(DEFAULT_PROVIDER, message)
-
-
 async def run_chat(
     message: str,
-    provider: Provider = DEFAULT_PROVIDER,
+    provider: MetaProvider = DEFAULT_PROVIDER,
     *,
     session: AsyncSession | None = None,
     trace_context: ChatTraceContext | None = None,
@@ -97,7 +37,6 @@ async def run_chat(
       ("delta", "<text chunk>") — append to the reply
       ("final", "<full text>")  — authoritative text (emitted once at the end)
     """
-    headers, payload = _provider_request(provider, message, stream=True)
     parts: list[str] = []
     final_text: str | None = None
     span_context: SpanContext | None = await trace_service.start_llm_span(
@@ -113,34 +52,19 @@ async def run_chat(
     started_at = time.perf_counter()
 
     try:
-        async with httpx.AsyncClient(timeout=None) as client:
-            async with client.stream("POST", provider.url, headers=headers, json=payload) as response:
-                response.raise_for_status()
-                async for line in response.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    raw = line[6:].strip()
-                    if raw == "[DONE]":
-                        break
-                    try:
-                        event = json.loads(raw)
-                    except ValueError:
-                        continue
-                    etype = event.get("type", "")
-                    if etype == "response.output_text.delta":
-                        delta = event.get("delta", "")
-                        if delta:
-                            if first_token_ms is None:
-                                first_token_ms = int((time.perf_counter() - started_at) * 1000)
-                            parts.append(delta)
-                            yield ("delta", delta)
-                    elif etype == "response.output_text.done":
-                        text = event.get("part", {}).get("text", "")
-                        if text:
-                            parts.append(text)
-                    elif etype == "response.completed":
-                        final_text = _extract_final_text(event)
-                        usage = event.get("response", {}).get("usage")
+        async for event in stream_meta_llm(
+            message,
+            provider=provider,
+            temperature=1,
+        ):
+            if event.kind == "delta":
+                if first_token_ms is None:
+                    first_token_ms = int((time.perf_counter() - started_at) * 1000)
+                parts.append(event.text)
+                yield ("delta", event.text)
+            elif event.kind == "final":
+                final_text = event.text
+                usage = event.usage
 
         reply = (final_text or "".join(parts)).strip() or "Empty response."
         await trace_service.finish_llm_span(
@@ -156,23 +80,11 @@ async def run_chat(
         raise
 
 
-def _extract_final_text(event: dict) -> str:
-    output = event.get("response", {}).get("output", [])
-    texts = [
-        part.get("text", "")
-        for item in output
-        if item.get("type") == "message"
-        for part in item.get("content", [])
-        if part.get("type") == "output_text"
-    ]
-    return "".join(texts)
-
-
 async def infer_session_title(
     session: AsyncSession,
     conversation_id: UUID,
     *,
-    provider: Provider = DEFAULT_PROVIDER,
+    provider: MetaProvider = DEFAULT_PROVIDER,
 ) -> str | None:
     conversation = await session.get(AIConversation, conversation_id)
     if conversation is None:
@@ -197,25 +109,22 @@ async def infer_session_title(
     naming_message = (
         f"Input: {input_message.content or ''}\n\n"
         f"Output: {(output_message.content or '')[:1200]}\n\n"
-        "Create a specific session title of at most six words."
+        "Create a specific session title of three to four words."
     )
-    headers, payload = _provider_request(
-        provider,
+    result = await meta_llm(
         naming_message,
-        stream=False,
+        provider,
         system=(
-            "Create a concise session title from the exchange. "
+            "Create a concise three-to-four-word session title from the exchange. "
             "Return only the title. Do not use quotes or punctuation at the end."
         ),
         temperature=0,
+        max_output_tokens=64,
+        timeout=20,
     )
-    payload["max_output_tokens"] = 64
-
-    async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.post(provider.url, headers=headers, json=payload)
-        response.raise_for_status()
-        title_lines = _extract_final_text(response.json()).strip().splitlines()
-        title = next((line.strip() for line in title_lines if line.strip()), "")[:80].strip()
+    title_lines = result.text.strip().splitlines()
+    title = next((line.strip() for line in title_lines if line.strip()), "")
+    title = " ".join(title.split()[:4])[:80].strip()
 
     if not title:
         return None
@@ -226,7 +135,7 @@ async def infer_session_title(
 
 
 async def select_tools(
-    provider: Provider,
+    provider: MetaProvider,
     message: str,
     tools: list[dict[str, Any]],
     *,
@@ -252,11 +161,10 @@ async def select_tools(
         "Call only tools required to answer or perform the action. "
         "If none are needed, return no tool calls."
     )
-    headers, payload = _provider_request(
-        provider,
+    result = await meta_llm(
         selection_message,
+        provider=provider,
         tools=tools,
-        stream=False,
         system=(
             "You are a restaurant operator or manager answering as AskCarmel. "
             "The provided tools are available, but optional. Use a tool only when the request "
@@ -269,6 +177,8 @@ async def select_tools(
             "Never say you lack live access and never ask the user whether they mean restaurant operations."
         ),
         temperature=0,
+        max_output_tokens=4000,
+        timeout=45,
     )
 
     tool_names = [tool.get("function", {}).get("name", tool.get("name", "")) for tool in tools]
@@ -281,11 +191,7 @@ async def select_tools(
         provider=provider.name,
     )
     try:
-        async with httpx.AsyncClient(timeout=45) as client:
-            response = await client.post(provider.url, headers=headers, json=payload)
-            response.raise_for_status()
-            event = response.json()
-
+        event = result.response
         provider_output = event.get("response", {}).get("output") or event.get("output") or []
         selected_tools: list[tuple[str, dict[str, Any]]] = []
         for item in provider_output:
@@ -318,7 +224,7 @@ async def select_tools(
 async def chat(
     message: str,
     session: AsyncSession | None = None,
-    provider: Provider = DEFAULT_PROVIDER,
+    provider: MetaProvider = DEFAULT_PROVIDER,
 ) -> dict:
     """Downstream 1 — regular (non-SSE): collect the upstream into one JSON reply."""
     reply = "Empty response."
@@ -359,7 +265,7 @@ def _step(id: str, label: str, status: str, detail: list[str] | None = None) -> 
 async def stream_chat(
     message: str,
     session: AsyncSession | None = None,
-    provider: Provider = DEFAULT_PROVIDER,
+    provider: MetaProvider = DEFAULT_PROVIDER,
     app: Any = None,
     page_id: ChatPageId | None = None,
     conversation_id: UUID | None = None,

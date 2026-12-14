@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  allowedDevOrigins: ["playhouse-bulk-grading.ngrok-free.dev"],
   outputFileTracingRoot: path.resolve(path.dirname(fileURLToPath(import.meta.url))),
 };
 

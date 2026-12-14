@@ -82,7 +82,7 @@ export default function PurchasesPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <AccountingHeader
         title="Purchases"
         action={

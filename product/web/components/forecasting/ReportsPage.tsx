@@ -144,7 +144,7 @@ export default function FinancialReportsPage() {
     : dishPerformance.filter((dish) => dish.classification === dishFilter);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <PageHeader
         title="Forecasting"
         action={

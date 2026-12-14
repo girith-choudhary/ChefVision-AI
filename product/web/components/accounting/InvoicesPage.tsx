@@ -128,7 +128,7 @@ export default function InvoicesPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <AccountingHeader
         title="Invoices"
         action={

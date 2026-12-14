@@ -8,6 +8,11 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from app.services.assistant.client import (
+    DEFAULT_PROVIDER,
+    meta_llm,
+    subq_systemone,
+)
 from app.services.traces.service import ChatTraceContext
 from app.services.traces import service as trace_service
 
@@ -59,22 +64,7 @@ def _numeric(value: Any) -> bool:
 
 
 async def _subq(state: str, questions: dict[str, Any]) -> dict[str, Any]:
-    payload = {
-        "model": settings.subq_decision_model,
-        "state": state,
-        "questions": questions,
-    }
-    async with httpx.AsyncClient(timeout=8) as client:
-        response = await client.post(
-            f"{settings.subq_base_url}/systemone",
-            headers={
-                "Authorization": f"Bearer {settings.subq_api_key}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-        )
-        response.raise_for_status()
-        return response.json()
+    return await subq_systemone(state, questions)
 
 
 def _choice(answer: Any) -> str:
@@ -91,97 +81,56 @@ def _winning_capability(answer: Any) -> str:
     return _choice(answer)
 
 
-def _meta_text(response_json: dict[str, Any]) -> str:
-    output = response_json.get("output", [])
-    if isinstance(output, list):
-        text = "".join(
-            part.get("text", "")
-            for item in output
-            if isinstance(item, dict) and item.get("type") == "message"
-            for part in item.get("content", [])
-            if isinstance(part, dict) and part.get("type") == "output_text"
-        )
-        if text:
-            return text
-
-    if isinstance(response_json.get("content"), str):
-        return response_json["content"]
-    return ""
-
-
 async def _meta_generate_ui(
     message: str,
     capability: str,
     tool_results: list[tuple[str, dict[str, Any]]],
 ) -> dict[str, Any] | None:
-    from app.services.assistant.tools import DEFAULT_PROVIDER
-
     if not DEFAULT_PROVIDER.api_key:
         return None
 
-    payload = {
-        "model": DEFAULT_PROVIDER.model,
-        "input": [
-            {
-                "role": "system",
-                "content": (
-                    "You generate ChefVision assistant UI. Return strict JSON only—no Markdown, comments, or code fences.\n\n"
-                    f"The visual decision model selected this Bklit capability: {capability}.\n"
-                    f"Capability meaning: {VISUAL_CAPABILITIES[capability]}\n\n"
-                    "Generate exactly one trusted UINode object with this shape:\n"
-                    '{"component":"Visual","title":string,"capability":"'
-                    + capability
-                    + '","data":object_array,"label_key":string,"value_key":string,"confidence":number}\n\n'
-                    "Rules:\n"
-                    "- Use only records and values from the supplied tool results.\n"
-                    "- label_key and value_key must be exact keys present in every data row.\n"
-                    "- value_key must be numeric in at least two rows.\n"
-                    "- Use at most 12 rows in data, preserving meaningful order.\n"
-                    "- Create a concise restaurant-operator title.\n"
-                    "- Never invent, estimate, rename, or flatten values into strings.\n"
-                    "- Never return executable code."
-                ),
-            },
-            {
-                "role": "user",
-                "content": json.dumps(
-                    {
-                        "user_question": message,
-                        "selected_capability": capability,
-                        "tool_results": [
-                            {
-                                "tool_name": tool_name,
-                                "status": result.get("status"),
-                                "content": result.get("content"),
-                            }
-                            for tool_name, result in tool_results
-                            if result.get("status") == 200
-                        ],
-                    },
-                    default=str,
-                ),
-            },
-        ],
-        "stream": False,
-        "temperature": 0,
-        "max_output_tokens": 4000,
-        "top_p": 1,
-        "reasoning": {"effort": "low"},
-    }
-
-    async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.post(
-            "https://api.meta.ai/v1/responses",
-            headers={
-                "Authorization": f"Bearer {DEFAULT_PROVIDER.api_key}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-        )
-        response.raise_for_status()
-        response_json = response.json()
-
-    raw = _meta_text(response_json).strip()
+    system = (
+        "You generate ChefVision assistant UI. Return strict JSON only—no Markdown, comments, or code fences.\n\n"
+        f"The visual decision model selected this Bklit capability: {capability}.\n"
+        f"Capability meaning: {VISUAL_CAPABILITIES[capability]}\n\n"
+        "Generate exactly one trusted UINode object with this shape:\n"
+        '{"component":"Visual","title":string,"capability":"'
+        + capability
+        + '","data":object_array,"label_key":string,"value_key":string,"confidence":number}\n\n'
+        "Rules:\n"
+        "- Use only records and values from the supplied tool results.\n"
+        "- label_key and value_key must be exact keys present in every data row.\n"
+        "- value_key must be numeric in at least two rows.\n"
+        "- Use at most 12 rows in data, preserving meaningful order.\n"
+        "- Create a concise restaurant-operator title.\n"
+        "- Never invent, estimate, rename, or flatten values into strings.\n"
+        "- Never return executable code."
+    )
+    user_payload = json.dumps(
+        {
+            "user_question": message,
+            "selected_capability": capability,
+            "tool_results": [
+                {
+                    "tool_name": tool_name,
+                    "status": result.get("status"),
+                    "content": result.get("content"),
+                }
+                for tool_name, result in tool_results
+                if result.get("status") == 200
+            ],
+        },
+        default=str,
+    )
+    result = await meta_llm(
+        user_payload,
+        provider=DEFAULT_PROVIDER,
+        system=system,
+        temperature=0,
+        max_output_tokens=4000,
+        timeout=20,
+    )
+    raw = result.text
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
     try:
         node = json.loads(raw)

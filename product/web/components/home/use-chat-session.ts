@@ -293,7 +293,7 @@ export function useChatSession(activePage = "home") {
           return {
             id: `persisted-${item.id}`,
             conversationId: item.id as string,
-            title: typeof item.title === "string" && item.title.trim() ? item.title : prompt,
+            title: typeof item.title === "string" && item.title.trim() ? item.title : "New session",
             startedAt: typeof item.created_at === "string" ? item.created_at : new Date().toISOString(),
             exchanges: response ? [{
               id: index + 1,
@@ -308,14 +308,28 @@ export function useChatSession(activePage = "home") {
         });
 
       setSessions((current) => {
-        const localByConversation = new Map(
-          current
-            .filter((item) => item.conversationId)
-            .map((item) => [item.conversationId, item])
-        );
+        const localByConversation = new Map<string, ChatSession>();
+        const localWithoutConversation: ChatSession[] = [];
+        const persistedByConversation = new Map<string, ChatSession>();
+
+        for (const item of current) {
+          if (!item.conversationId) {
+            localWithoutConversation.push(item);
+          } else if (!localByConversation.has(item.conversationId)) {
+            localByConversation.set(item.conversationId, item);
+          }
+        }
+
+        for (const item of persisted) {
+          if (!persistedByConversation.has(item.conversationId)) {
+            persistedByConversation.set(item.conversationId, item);
+          }
+        }
+
         const merged = [
-          ...current.filter((item) => !item.conversationId),
-          ...persisted.filter((item) => !localByConversation.has(item.conversationId)),
+          ...localWithoutConversation,
+          ...localByConversation.values(),
+          ...persistedByConversation.values(),
         ];
         return merged.sort((left, right) => right.startedAt.localeCompare(left.startedAt));
       });
@@ -415,8 +429,15 @@ export function useChatSession(activePage = "home") {
   const startVoiceSession = async () => {
     if (voiceClientRef.current?.isActive) return;
 
+    // Flip the listening UI on in the press gesture itself, before the mic
+    // prompt and socket setup run. The voice client keeps it on once capture
+    // starts; a failure rolls it back below so a slow device no longer looks
+    // like a dead button (iOS Safari can take seconds to settle).
+    setListening(true);
+
     const client = new AssistantVoiceClient(API_URL, {
       onStateChange: (state: AssistantVoiceState) => {
+        if (state === "listening") setListening(true);
         if (state === "closed") setListening(false);
         if (state === "thinking") setThinking(true);
       },
@@ -464,6 +485,8 @@ export function useChatSession(activePage = "home") {
       client.stop();
       voiceClientRef.current = null;
       setListening(false);
+      // A user-initiated stop while connecting just rolls the UI back.
+      if (error instanceof Error && error.name === "AbortError") return;
       beginVoiceTurn("Voice session");
       finishVoiceExchange(error instanceof Error ? error.message : "Microphone access failed.", "danger");
     }
@@ -491,7 +514,7 @@ export function useChatSession(activePage = "home") {
         {
           id: sessionId,
           conversationId: null,
-          title: value,
+          title: "New session",
           startedAt: new Date().toISOString(),
           exchanges: [],
         },

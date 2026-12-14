@@ -7,6 +7,7 @@
 :root {
   color-scheme: light;
   --color-canvas: #ffffff;
+  --app-base-font-size: 16px;
   --app-font-size: 16px;
   --app-text-color: #000000;
 }
@@ -57,8 +58,22 @@ body {
   background: var(--color-canvas);
 }
 
+.text-scale-110 {
+  --app-font-size: calc(var(--app-base-font-size) * 1.1);
+  font-size: var(--app-font-size);
+}
+
+.text-scale-125 {
+  --app-font-size: calc(var(--app-base-font-size) * 1.25);
+  font-size: var(--app-font-size);
+}
+
+.session-menu-panel button {
+  font-size: var(--app-font-size);
+}
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.light) {
     color-scheme: dark;
     --color-canvas: #000000;
     --color-chrome: #000000;
@@ -71,6 +86,7 @@ body {
   --color-canvas: #000000;
   --color-chrome: #000000;
   --color-surface: #000000;
+  --app-text-color: #ffffff;
 }
 
 body {
@@ -128,6 +144,30 @@ body {
   50% {
     transform: scaleY(var(--peak, 0.7));
   }
+}
+
+/* Camera segmentation sweep. The top position animates against the full
+   camera pane height; the gradient and blur keep it lightweight on mobile. */
+@keyframes camera-scan {
+  0% {
+    top: -12%;
+    opacity: 0;
+    transform: scaleY(0.7);
+  }
+  12%,
+  88% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  100% {
+    top: 106%;
+    opacity: 0;
+    transform: scaleY(0.7);
+  }
+}
+
+.camera-scan-line {
+  animation: camera-scan 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 /* Horizontal liquid slosh for the low-stock notification fill. */

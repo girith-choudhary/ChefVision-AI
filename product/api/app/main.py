@@ -14,6 +14,7 @@ from app.services.agents.core.worker import start_worker as start_redis_worker
 from app.services.agents.core.worker import stop_worker as stop_redis_worker
 from app.services.agents.router import router as agents_router
 from app.services.assistant.router import router as assistant_router
+from app.services.assistant.live_router import router as live_segmentation_router
 from app.services.data.router import router as data_router
 from app.services.inventory import models as inventory_models  # noqa: F401 — registers tables
 from app.services.inventory.router import router as inventory_router
@@ -81,6 +82,7 @@ app.add_middleware(
 app.include_router(inventory_router, prefix="/inventory")
 app.include_router(data_router, prefix="/data")
 app.include_router(assistant_router, prefix="/assistant")
+app.include_router(live_segmentation_router, prefix="/assistant")
 app.include_router(llm_decision_router, prefix="/llm/decision")
 app.include_router(llm_kernel_router, prefix="/llm/kernel")
 from app.services.accounting.router import router as accounting_router

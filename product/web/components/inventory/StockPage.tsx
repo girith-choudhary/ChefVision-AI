@@ -61,7 +61,7 @@ export default function StockPage() {
 
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <div className="flex items-baseline gap-3 sm:gap-4">
         {tabs.map((option) => (
           <button

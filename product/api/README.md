@@ -31,6 +31,30 @@ Docs at http://localhost:8000/docs · Health at /health
 | /timesheet   | timesheet  | clock, schedule (planned)               |
 | /agents      | agents     | background jobs, schedules, event agents |
 
+## Live segmentation
+
+SAM 3.1 can segment camera frames for the restaurant or store room. The upload
+endpoint accepts one JPEG, PNG, or WebP frame; the WebSocket endpoint accepts a
+JSON configuration message followed by binary JPEG frames.
+
+```bash
+# One frame (send a data URL)
+curl -X POST localhost:8000/assistant/sam3/frame \
+  -H 'content-type: application/json' \
+  -d '{"image":"data:image/jpeg;base64,...","prompt":"ingredient package"}'
+
+# Continuous frames
+# ws://localhost:8000/assistant/sam3/live
+```
+
+WebSocket clients send
+`{"type":"start","prompt":"ingredient package","target_fps":3}`, then send
+camera frames as binary bytes. The client may capture at 30 FPS; the server
+retains only the latest frame and runs SAM 3 at the requested cadence, by
+default 3 FPS and at most 5 FPS. It responds with `detections` containing
+stable `track_id` values, boxes, confidence, latency, and an SVG mask path
+with its mask origin and size.
+
 ## Background agents
 
 The `/agents` service stores versioned `AgentSpec` JSON definitions. A spec

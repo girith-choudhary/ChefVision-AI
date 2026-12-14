@@ -23,7 +23,6 @@ import {
   Languages,
   Lightbulb,
   Mic,
-  Plus,
   Slash,
   X,
 } from "lucide-react";
@@ -109,6 +108,7 @@ interface AIPromptProps {
   onStop?: () => void;
   /** Called with the files picked, dropped or pasted into the prompt. */
   onAttach?: (files: FileList | File[]) => void;
+  onCameraClick?: () => void;
   /**
    * Provided when the host wants a voice-input button next to the attach
    * button; called when the user presses it.
@@ -123,6 +123,8 @@ interface AIPromptProps {
   onListeningStop?: () => void;
   /** Optional control rendered before the add-data and microphone buttons. */
   leadingControl?: ReactNode;
+  incomingAttachment?: PromptAttachment | null;
+  onIncomingAttachmentConsumed?: () => void;
   className?: string;
 }
 
@@ -287,6 +289,42 @@ function AttachmentChip({
     setPreviewUrl(url);
     return () => URL.revokeObjectURL(url);
   }, [file, isImage]);
+
+  if (isImage) {
+    return (
+      <motion.li
+        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+        className="relative size-16 overflow-hidden rounded-xl ring-1 ring-black/5 dark:ring-white/10"
+        exit={{
+          opacity: 0,
+          filter: "blur(2px)",
+          transition: { duration: 0.12, ease: EASE_OUT },
+        }}
+        initial={{ opacity: 0, y: 4, filter: "blur(2px)" }}
+        layout="position"
+        transition={{ duration: 0.2, ease: EASE_OUT }}
+      >
+        {previewUrl ? (
+          // biome-ignore lint/performance/noImgElement: object URL preview, nothing to optimise
+          <img
+            alt=""
+            className="size-full object-cover"
+            height={64}
+            src={previewUrl}
+            width={64}
+          />
+        ) : null}
+        <button
+          aria-label={`Remove ${file.name}`}
+          className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-black/80 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-blue-500"
+          onClick={onRemove}
+          type="button"
+        >
+          <X aria-hidden="true" className="size-3" />
+        </button>
+      </motion.li>
+    );
+  }
 
   return (
     <motion.li
@@ -548,6 +586,7 @@ function CommandPill({
 }
 
 function SendButton({
+  onMicClick,
   responding,
   canSend,
   onSend,
@@ -561,14 +600,18 @@ function SendButton({
   onStop: () => void;
   listening: boolean;
   onListeningStop?: () => void;
+  onMicClick?: () => void;
 }) {
   // One button with two faces. The faces crossfade with a little blur, so
   // Send turning into Stop reads as the same control changing state.
   const face =
     "absolute inset-0 flex items-center justify-center transition-[opacity,filter] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]";
+  const micFallback = !listening && !responding && !canSend && Boolean(onMicClick);
   return (
     <button
-      aria-label={listening ? "Stop listening" : responding ? "Stop response" : "Send message"}
+      aria-label={
+        listening ? "Stop listening" : responding ? "Stop response" : micFallback ? "Voice input" : "Send message"
+      }
       className={cn(
         "relative size-8 shrink-0 rounded-full",
         "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60",
@@ -577,11 +620,13 @@ function SendButton({
         listening
           ? "bg-red-500 text-white hover:bg-red-500/85"
           : responding || canSend
-            ? "bg-black text-white hover:bg-black/80 dark:bg-white dark:text-black dark:hover:bg-white/85"
-            : "bg-black/5 text-black/30 dark:bg-white/10 dark:text-white/30"
+            ? "bg-black text-white hover:bg-black/80 dark:bg-black/80 dark:hover:bg-black"
+            : micFallback
+              ? "bg-black/5 text-black/60 hover:bg-black/10 dark:bg-white/10 dark:text-white/70 dark:hover:bg-white/15"
+              : "bg-black/5 text-black/30 dark:bg-white/10 dark:text-white/30"
       )}
-      disabled={!(responding || canSend || listening)}
-      onClick={listening ? onListeningStop : responding ? onStop : onSend}
+      disabled={!(responding || canSend || listening || micFallback)}
+      onClick={listening ? onListeningStop : responding ? onStop : micFallback ? onMicClick : onSend}
       type="button"
     >
       <span
@@ -591,7 +636,7 @@ function SendButton({
           responding || listening ? "opacity-0 blur-[2px]" : "opacity-100 blur-0"
         )}
       >
-        <ArrowUp className="size-4" strokeWidth={2.25} />
+        {micFallback ? <Mic className="size-4" /> : <ArrowUp className="size-4" strokeWidth={2.25} />}
       </span>
       <span
         aria-hidden="true"
@@ -887,10 +932,13 @@ export default function AI_Prompt({
   onSubmit,
   onStop,
   onAttach,
+  onCameraClick,
   onMicClick,
   listening = false,
   onListeningStop,
   leadingControl,
+  incomingAttachment,
+  onIncomingAttachmentConsumed,
   commands = DEFAULT_COMMANDS,
   className,
 }: AIPromptProps) {
@@ -905,6 +953,7 @@ export default function AI_Prompt({
   const [isDragging, setIsDragging] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const nextIdRef = useRef(0);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
   // The last message sent, for ↑ in an empty prompt (as in a terminal).
   const lastSentRef = useRef("");
   const { textareaRef, adjustHeight } = useAutoResizeTextarea({
@@ -925,6 +974,17 @@ export default function AI_Prompt({
   const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (!incomingAttachment) return;
+
+    setAttachments(current => current.some(
+      attachment => attachment.id === incomingAttachment.id
+    ) ? current : [...current, incomingAttachment]);
+    onIncomingAttachmentConsumed?.();
+    adjustHeight(true);
+    textareaRef.current?.focus();
+  }, [incomingAttachment, onIncomingAttachmentConsumed, adjustHeight, textareaRef]);
 
   const pickModel = (next: PromptModel) => {
     setEffort(carryEffort(currentModel, next, effort));
@@ -985,7 +1045,7 @@ export default function AI_Prompt({
 
   // A dropped screenshot with no text is still a message.
   const canSend =
-    (value.trim().length > 0 || attachments.length > 0) && !responding;
+    (value.trim().length >= 2 || attachments.length > 0) && !responding;
 
   const submit = async () => {
     if (!canSend) {
@@ -1246,28 +1306,44 @@ export default function AI_Prompt({
           <div className="flex items-center gap-1 px-2.5 pt-1 pb-1.5 sm:pb-2.5">
             {leadingControl}
             <button
-              aria-expanded={addMode}
-              aria-label={addMode ? "Close add data view" : "Add data"}
+              aria-label="Select images"
               className={cn(
-                "flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none",
-                "text-black/60 hover:bg-black/5 hover:text-black dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white",
-                "transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-                addMode && "rotate-45 bg-black/5 text-black dark:bg-white/10 dark:text-white"
+                "flex size-8 shrink-0 items-center justify-center rounded-full",
+                "bg-black/5 text-black/60 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-black/10 hover:text-black",
+                "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60",
+                "dark:bg-white/10 dark:text-white/60 dark:hover:bg-white/15 dark:hover:text-white"
               )}
-              onClick={() => setAddMode((current) => !current)}
-              title={addMode ? "Back to message" : "Add data"}
+              onClick={() => galleryInputRef.current?.click()}
+              title="Select images"
               type="button"
             >
-              <Plus aria-hidden="true" className="size-5" />
+              <Image aria-hidden="true" className="size-4" />
             </button>
-            {onMicClick && (
+            <button
+              aria-label="Take a photo"
+              className={cn(
+                "flex size-8 shrink-0 items-center justify-center rounded-full",
+                "bg-black/5 text-black/60 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-black/10 hover:text-black",
+                "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60",
+                "dark:bg-white/10 dark:text-white/60 dark:hover:bg-white/15 dark:hover:text-white"
+              )}
+                onClick={() => onCameraClick?.()}
+              title="Take a photo"
+              type="button"
+            >
+              <Camera aria-hidden="true" className="size-4" />
+            </button>
+            <div className="flex-1" />
+            {onMicClick && !listening && !(!listening && !responding && !canSend) && (
               <button
                 aria-label={listening ? "Stop listening" : "Voice input"}
                 className={cn(
-                  ghostButton,
-                  "size-8 justify-center px-0",
+                  "flex size-8 shrink-0 items-center justify-center rounded-full",
+                  "text-black/60 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:text-black",
+                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60",
+                  "dark:text-white/60 dark:hover:text-white",
                   listening &&
-                    "bg-red-500/10 text-red-600 hover:bg-red-500/15 hover:text-red-600 dark:bg-red-400/10 dark:text-red-400"
+                    "text-red-600 hover:text-red-600 dark:text-red-400"
                 )}
                 onClick={onMicClick}
                 title={listening ? "Stop listening" : "Voice input"}
@@ -1276,10 +1352,10 @@ export default function AI_Prompt({
                 <Mic aria-hidden="true" className="size-4" />
               </button>
             )}
-            <div className="flex-1" />
             <SendButton
               canSend={canSend}
               listening={listening}
+              onMicClick={onMicClick}
               onListeningStop={onListeningStop}
               onSend={submit}
               onStop={stop}
@@ -1291,6 +1367,21 @@ export default function AI_Prompt({
               top and bottom edges; pointer events pass through to the row. */}
           {listening && <ListeningWave />}
 
+          <input
+            accept="image/*"
+            aria-hidden="true"
+            className="hidden"
+            multiple
+            onChange={(event) => {
+              if (event.target.files?.length) {
+                addFiles(event.target.files, "images", "context");
+              }
+              event.target.value = "";
+            }}
+            ref={galleryInputRef}
+            tabIndex={-1}
+            type="file"
+          />
           {/* Shown while files are dragged over the prompt. */}
           <div
             aria-hidden="true"

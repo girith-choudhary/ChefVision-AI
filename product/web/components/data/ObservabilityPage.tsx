@@ -22,7 +22,7 @@ export default function ObservabilityPage({
   const activeView = pageId === "data.uptime" ? "data.uptime" : "data.traces";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <PageHeader
         title={activeView === "data.traces" ? "Traces" : "Uptime"}
         action={

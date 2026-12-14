@@ -47,7 +47,7 @@ export default function LaborPage() {
   const foodShare = (periodMetrics.foodCost / periodMetrics.sales) * 100;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <AccountingHeader
         title="Labor"
         action={

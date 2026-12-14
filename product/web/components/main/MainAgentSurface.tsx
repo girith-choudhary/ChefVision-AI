@@ -20,10 +20,7 @@ type PendingPrompt = {
 };
 
 type MainAgentSurfaceProps = {
-  sessions: ChatSession[];
-  activeSessionId: string | null;
   activeSession?: ChatSession;
-  onSessionSelect: (sessionId: string) => void;
   thinking: boolean;
   pendingPrompt: PendingPrompt | null;
   pendingText: string;
@@ -44,6 +41,41 @@ type TraceTarget = {
   traceId: string | null;
 };
 
+function AttachmentPreview({ file }: { file: File }) {
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!file.type.startsWith("image/")) return;
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  if (!src) return null;
+
+  return (
+    <img
+      alt={file.name}
+      className="max-h-44 w-auto max-w-full rounded-xl object-contain ring-1 ring-slate-200 dark:ring-white/10"
+      src={src}
+    />
+  );
+}
+
+function AttachmentPreviews({ attachments }: { attachments: PromptAttachment[] }) {
+  const images = attachments.filter(({ file }) => file.type.startsWith("image/"));
+
+  if (images.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap justify-end gap-2">
+      {images.map(({ file }, index) => (
+        <AttachmentPreview file={file} key={`${file.name}-${index}`} />
+      ))}
+    </div>
+  );
+}
+
 function RequestHeader({
   prompt,
   attachments,
@@ -57,7 +89,7 @@ function RequestHeader({
     <div className="flex w-full items-start gap-3">
       <button
         aria-label={`View trace for request: ${prompt}`}
-        className="mt-1 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900"
+        className="mt-1 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/10 dark:hover:text-white"
         onClick={onTrace}
         title="Open interaction trace"
         type="button"
@@ -66,44 +98,10 @@ function RequestHeader({
       </button>
       <div className="ml-auto flex max-w-[85%] justify-end">
         <div className="min-w-0">
-          <p className="text-app break-words font-normal text-black">{prompt}</p>
-          {attachments.length > 0 ? (
-            <p className="text-app mt-2 font-normal text-black">
-              {attachments.length} attachment{attachments.length === 1 ? "" : "s"}
-            </p>
-          ) : null}
+          <AttachmentPreviews attachments={attachments} />
+          <p className="text-app break-words font-normal text-black dark:text-white">{prompt}</p>
         </div>
       </div>
-    </div>
-  );
-}
-
-function SessionRail({
-  sessions,
-  activeSessionId,
-  onSelect,
-}: {
-  sessions: ChatSession[];
-  activeSessionId: string | null;
-  onSelect: (sessionId: string) => void;
-}) {
-  if (sessions.length === 0) return null;
-
-  return (
-    <div className="app-scrollbar flex shrink-0 gap-2 overflow-x-auto pb-1">
-      {sessions.map((session) => (
-        <button
-          className={`shrink-0 rounded-full px-3 py-1.5 text-app font-normal transition-colors ${
-            session.id === activeSessionId ? "bg-black text-white" : "bg-white text-black"
-          }`}
-          key={session.id}
-          onClick={() => onSelect(session.id)}
-          title={session.title}
-          type="button"
-        >
-          {session.title}
-        </button>
-      ))}
     </div>
   );
 }
@@ -195,10 +193,10 @@ function InteractionTrace({
   }, [load]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
+    <div className="text-scale-110 mx-auto w-full max-w-5xl">
       <div className="flex items-center justify-between gap-3">
         <button
-          className="inline-flex h-9 items-center gap-2 rounded-full bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100"
+          className="inline-flex h-9 items-center gap-2 rounded-full bg-white px-3 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white"
           onClick={onBack}
           type="button"
         >
@@ -207,7 +205,7 @@ function InteractionTrace({
         </button>
         <button
           aria-label="Refresh trace"
-          className="inline-flex size-9 items-center justify-center rounded-full bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+          className="inline-flex size-9 items-center justify-center rounded-full bg-white text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-white/10 dark:hover:text-white"
           disabled={loading}
           onClick={() => void load()}
           title="Refresh trace"
@@ -217,7 +215,7 @@ function InteractionTrace({
         </button>
       </div>
 
-      <div className="mt-3 overflow-hidden rounded-2xl border border-slate-100 bg-white">
+      <div className="mt-3 overflow-hidden rounded-2xl border border-slate-100 bg-white dark:border-white/10 dark:bg-zinc-900">
         {loading ? (
           <div className="h-80 animate-pulse bg-slate-100" />
         ) : error ? (
@@ -225,17 +223,14 @@ function InteractionTrace({
         ) : trace ? (
           <TraceDetailCard trace={trace} />
         ) : (
-          <div className="p-4 text-sm text-slate-600">Trace is not available yet.</div>
+          <div className="p-4 text-sm text-slate-600 dark:text-zinc-300">Trace is not available yet.</div>
         )}
       </div>
     </div>
   );
 }
 export default function MainAgentSurface({
-  sessions,
-  activeSessionId,
   activeSession,
-  onSessionSelect,
   thinking,
   pendingPrompt,
   pendingText,
@@ -249,13 +244,13 @@ export default function MainAgentSurface({
 
   if (!isWorking && !activeSession) {
     return (
-      <div className="flex min-h-full w-full items-center justify-center px-4 pb-8">
-        <div className="w-full max-w-3xl rounded-3xl bg-white/70 p-8 text-center ring-1 ring-slate-200 backdrop-blur">
+      <div className="text-scale-110 flex min-h-full w-full items-center justify-center px-4 pb-8">
+        <div className="w-full max-w-3xl rounded-3xl bg-white/70 p-8 text-center ring-1 ring-slate-200 backdrop-blur dark:bg-zinc-900/70 dark:ring-white/10">
           <Sparkles aria-hidden className="mx-auto size-7 text-emerald-600" />
-          <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-slate-900">
+          <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
             What should we work on?
           </h1>
-          <p className="mx-auto mt-3 max-w-md text-sm text-slate-600">
+          <p className="mx-auto mt-3 max-w-md text-sm text-slate-600 dark:text-zinc-300">
             Ask a question or start a workflow. The response opens here while the chat layer stays out of the way.
           </p>
         </div>
@@ -273,13 +268,7 @@ export default function MainAgentSurface({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-      <SessionRail
-        activeSessionId={activeSessionId}
-        onSelect={onSessionSelect}
-        sessions={sessions}
-      />
-
+    <div className="text-scale-110 mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 pt-6 sm:px-6 lg:px-8">
       {isWorking && pendingPrompt ? (
         <>
           <RequestHeader
@@ -295,8 +284,8 @@ export default function MainAgentSurface({
             <ChatToolCalls calls={pendingCalls} thinking />
           ) : null}
           {pendingText ? (
-            <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200">
-              <div className="text-app font-normal text-black">
+            <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-white/10">
+              <div className="text-app font-normal text-black dark:text-white">
                 <MarkdownText content={pendingText} />
               </div>
               {pendingVisual ? (

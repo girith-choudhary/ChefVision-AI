@@ -40,32 +40,7 @@ export type AssistantVoiceHandlers = {
   onClose?: () => void;
 };
 
-const WORKLET_SOURCE = `
-class PCM16Processor extends AudioWorkletProcessor {
-  process(inputs, outputs) {
-    const channel = inputs[0]?.[0];
-    const output = outputs[0]?.[0];
-    if (output) output.fill(0);
-    if (channel) {
-      const pcm = new Int16Array(channel.length);
-      for (let index = 0; index < channel.length; index += 1) {
-        const sample = Math.max(-1, Math.min(1, channel[index]));
-        pcm[index] = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
-      }
-      this.port.postMessage(pcm, [pcm.buffer]);
-    }
-    return true;
-  }
-}
-
-registerProcessor("pcm16-processor", PCM16Processor);
-`;
-
-function websocketUrl(apiUrl: string): string {
-  const url = new URL(apiUrl, window.location.origin);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  return `${url.toString().replace(/\/$/, "")}/assistant/voice`;
-}
+import { apiWebsocketUrl } from "@/lib/api";
 
 export class AssistantVoiceClient {
   private handlers: AssistantVoiceHandlers;
@@ -74,11 +49,13 @@ export class AssistantVoiceClient {
   private inputContext: AudioContext | null = null;
   private outputContext: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
-  private workletNode: AudioWorkletNode | null = null;
-  private workletUrl: string | null = null;
+  private processorNode: ScriptProcessorNode | null = null;
   private mediaStream: MediaStream | null = null;
   private nextAudioTime = 0;
   private outputSampleRate = 24_000;
+  // Expected mic rate for the server. The "ready" message updates this; until
+  // then it matches the server default (settings.voice_input_sample_rate).
+  private targetInputRate = 16_000;
   private state: AssistantVoiceState = "closed";
   private stopping = false;
 
@@ -95,6 +72,14 @@ export class AssistantVoiceClient {
     if (this.socket) return;
 
     this.setState("connecting");
+
+    // iOS Safari misbehaves when an AudioContext forces a sample rate the
+    // hardware does not use: the mic source node captures silence and
+    // resume() can stay pending forever. Keep the device rate here and
+    // resample in JS instead (see startCapture).
+    this.inputContext ??= new AudioContext({ latencyHint: "interactive" });
+    void this.inputContext.resume().catch(() => undefined);
+
     this.mediaStream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
@@ -103,23 +88,36 @@ export class AssistantVoiceClient {
         autoGainControl: true,
       },
     });
+    if (this.stopping) throw abortedError();
 
-    const socket = new WebSocket(websocketUrl(this.apiUrl));
+    const socket = new WebSocket(apiWebsocketUrl("/assistant/voice"));
     socket.binaryType = "arraybuffer";
     this.socket = socket;
 
-    await new Promise<void>((resolve, reject) => {
-      const settle = (complete: () => void) => {
-        socket.removeEventListener("open", handleOpen);
-        socket.removeEventListener("error", handleError);
-        complete();
-      };
-      const handleOpen = () => settle(resolve);
-      const handleError = () =>
-        settle(() => reject(new Error("Unable to connect to voice assistant")));
-      socket.addEventListener("open", handleOpen, { once: true });
-      socket.addEventListener("error", handleError, { once: true });
-    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const settle = (complete: () => void) => {
+          clearTimeout(timeout);
+          socket.removeEventListener("open", handleOpen);
+          socket.removeEventListener("error", handleError);
+          complete();
+        };
+        const handleOpen = () => settle(resolve);
+        const handleError = () =>
+          settle(() => reject(new Error("Unable to connect to voice assistant")));
+        // Without this a socket that never opens nor errors would hang the
+        // whole session with no feedback.
+        const timeout = setTimeout(
+          () => settle(() => reject(new Error("Voice assistant connection timed out"))),
+          10_000,
+        );
+        socket.addEventListener("open", handleOpen, { once: true });
+        socket.addEventListener("error", handleError, { once: true });
+      });
+    } catch (error) {
+      if (this.stopping) throw abortedError();
+      throw error;
+    }
 
     socket.onmessage = (event) => this.handleMessage(event);
     socket.onclose = () => {
@@ -187,6 +185,7 @@ export class AssistantVoiceClient {
     switch (value.type) {
       case "ready": {
         const inputSampleRate = numberOr(value.input_sample_rate, 16_000);
+        this.targetInputRate = inputSampleRate;
         this.outputSampleRate = numberOr(value.output_sample_rate, 24_000);
         this.handlers.onReady?.({
           inputSampleRate,
@@ -240,39 +239,80 @@ export class AssistantVoiceClient {
   private async startCapture(): Promise<void> {
     if (!this.mediaStream) throw new Error("Microphone stream is unavailable");
 
-    this.inputContext = new AudioContext({
-      sampleRate: 16_000,
-      latencyHint: "interactive",
-    });
-    await this.inputContext.resume();
-    const workletBlob = new Blob([WORKLET_SOURCE], { type: "application/javascript" });
-    this.workletUrl = URL.createObjectURL(workletBlob);
-    await this.inputContext.audioWorklet.addModule(this.workletUrl);
-
+    this.inputContext ||= new AudioContext({ latencyHint: "interactive" });
+    // Bounded: on iOS a suspended/interrupted context can leave resume()
+    // pending forever, which used to hang start() before the listening UI
+    // ever appeared.
+    await this.waitForRunning(this.inputContext);
+    if (this.stopping) throw abortedError();
     this.sourceNode = this.inputContext.createMediaStreamSource(this.mediaStream);
-    this.workletNode = new AudioWorkletNode(this.inputContext, "pcm16-processor", {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [1],
-    });
-    this.workletNode.port.onmessage = (event) => {
-      if (!(event.data instanceof Int16Array)) return;
-      this.socket?.send(event.data.buffer);
+    this.processorNode = this.inputContext.createScriptProcessor(4096, 1, 1);
+    const inputRate = this.inputContext.sampleRate;
+    this.processorNode.onaudioprocess = event => {
+      if (this.socket?.readyState !== WebSocket.OPEN) return;
+      const captured = event.inputBuffer.getChannelData(0);
+      const samples = this.resample(captured, inputRate, this.targetInputRate);
+      const pcm = new Int16Array(samples.length);
+      for (let index = 0; index < samples.length; index += 1) {
+        const sample = samples[index];
+        pcm[index] = sample < -1 ? -32768 : sample > 1 ? 32767 : Math.round(sample * 32767);
+      }
+      this.socket.send(pcm.buffer);
     };
-    this.sourceNode.connect(this.workletNode);
+    this.sourceNode.connect(this.processorNode);
     const silentOutput = this.inputContext.createGain();
     silentOutput.gain.value = 0;
-    this.workletNode.connect(silentOutput);
+    this.processorNode.connect(silentOutput);
     silentOutput.connect(this.inputContext.destination);
+    if (this.stopping) throw abortedError();
     this.setState("listening");
+  }
+
+  /** Resolves when the context runs, or after a timeout so start() can't hang. */
+  private async waitForRunning(context: AudioContext, timeoutMs = 2_000): Promise<void> {
+    if (context.state === "running") return;
+    void context.resume().catch(() => undefined);
+    await new Promise<void>((resolve) => {
+      const startedAt = Date.now();
+      const poll = () => {
+        if (context.state === "running" || Date.now() - startedAt >= timeoutMs) {
+          resolve();
+          return;
+        }
+        setTimeout(poll, 50);
+      };
+      poll();
+    });
+  }
+
+  /** Linear-interpolation downsample; the device rate is 44.1/48 kHz on iOS. */
+  private resample(samples: Float32Array, inputRate: number, targetRate: number): Float32Array {
+    if (inputRate === targetRate) return samples;
+    const ratio = inputRate / targetRate;
+    const length = Math.max(1, Math.floor(samples.length / ratio));
+    const resampled = new Float32Array(length);
+    for (let index = 0; index < length; index += 1) {
+      const position = index * ratio;
+      const low = Math.floor(position);
+      const high = Math.min(low + 1, samples.length - 1);
+      const weight = position - low;
+      resampled[index] = samples[low] * (1 - weight) + samples[high] * weight;
+    }
+    return resampled;
   }
 
   private scheduleAudio(data: ArrayBuffer): void {
     if (!this.outputContext) {
-      this.outputContext = new AudioContext({
-        sampleRate: this.outputSampleRate,
-        latencyHint: "interactive",
-      });
+      try {
+        this.outputContext = new AudioContext({
+          sampleRate: this.outputSampleRate,
+          latencyHint: "interactive",
+        });
+      } catch {
+        // Older iOS Safari rejects non-hardware rates; AudioBufferSourceNode
+        // resamples the 24 kHz buffers to the context rate either way.
+        this.outputContext = new AudioContext({ latencyHint: "interactive" });
+      }
     }
     const context = this.outputContext;
     void context.resume();
@@ -300,24 +340,19 @@ export class AssistantVoiceClient {
   }
 
   private cleanupAudio(): void {
-    this.workletNode?.port.close();
-    this.workletNode?.disconnect();
+    this.processorNode?.disconnect();
     this.sourceNode?.disconnect();
     this.mediaStream?.getTracks().forEach((track) => track.stop());
 
     const inputContext = this.inputContext;
     const outputContext = this.outputContext;
-    this.workletNode = null;
+    this.processorNode = null;
     this.sourceNode = null;
     this.mediaStream = null;
     this.inputContext = null;
     this.outputContext = null;
     this.nextAudioTime = 0;
 
-    if (this.workletUrl) {
-      URL.revokeObjectURL(this.workletUrl);
-      this.workletUrl = null;
-    }
     void inputContext?.close();
     void outputContext?.close();
   }
@@ -329,4 +364,11 @@ function numberOr(value: unknown, fallback: number): number {
 
 function stringOr(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
+}
+
+/** Marks a start() that ended because the user pressed stop mid-connect. */
+function abortedError(): Error {
+  const error = new Error("Voice session stopped");
+  error.name = "AbortError";
+  return error;
 }

@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, WebSocket
+from fastapi import APIRouter, Depends, File, Request, UploadFile, WebSocket
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 
 from app.core.db import get_session
+from app.core.restaurant_context import get_current_restaurant_id
 from app.services.accounting.document_ingestion import ingest_accounting_document
 from app.services.assistant.ai_tool import ai_tool
 from app.services.assistant import tools
@@ -58,7 +59,7 @@ async def chat_stream(
 @router.post("/upload")
 @ai_tool(description="Upload a restaurant image, file, or document for classification and processing", name="upload_document")
 async def upload_document(
-    restaurant_id: int = Form(...),
+    restaurant_id: int = Depends(get_current_restaurant_id),
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),
 ):
