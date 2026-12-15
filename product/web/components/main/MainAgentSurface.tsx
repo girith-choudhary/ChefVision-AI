@@ -11,8 +11,7 @@ import { ChatLoading, ChatToolCalls, SourceStrip } from "@/components/home/chat-
 import type { ChatExchange } from "@/components/home/use-chat-session";
 import type { ChatSession } from "@/components/home/use-chat-session";
 import TraceDetailCard, { type Trace } from "@/components/data/TraceDetailCard";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { apiGet, apiRequest } from "@/lib/api";
 
 type PendingPrompt = {
   prompt: string;
@@ -124,9 +123,7 @@ function InteractionTrace({
     try {
       let activeTraceId = target.traceId ?? discoveredTraceId;
       if (!activeTraceId) {
-        const listResponse = await fetch(`${API_URL}/traces?limit=100`);
-        if (!listResponse.ok) throw new Error(`API responded ${listResponse.status}`);
-        const traces: Trace[] = await listResponse.json();
+        const traces = await apiGet<Trace[]>("/traces?limit=100");
         const candidates = traces.filter((candidate) => {
           const content = candidate.input?.content ?? "";
           return content === target.prompt || content.includes(target.prompt);
@@ -145,7 +142,7 @@ function InteractionTrace({
         return;
       }
 
-      const response = await fetch(`${API_URL}/data/traces/${activeTraceId}`);
+      const response = await apiRequest(`/data/traces/${activeTraceId}`);
       if (!response.ok) throw new Error(`API responded ${response.status}`);
       const payload = await response.json();
       const row = payload.trace;

@@ -5,9 +5,8 @@ import type { PromptAttachment } from "@/components/kokonutui/ai-prompt";
 import type { ToolCallItem } from "@/components/kokonutui/ai-tool-calls";
 import type { ChatSource } from "./chat-parts";
 import { isUINode, type UINode } from "../ask/ui-node";
+import { apiPost, apiRequest } from "@/lib/api";
 import { AssistantVoiceClient, type AssistantVoiceState } from "@/lib/assistant-voice";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 type UploadedDocumentResult = {
   id: number;
@@ -58,7 +57,7 @@ async function requestChatStream(
   traceId: string | null;
   conversationId: string | null;
 }> {
-  const res = await fetch(`${API_URL}/assistant/chat/stream`, {
+  const res = await apiRequest("/assistant/chat/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
     body: JSON.stringify({ message, page_id: pageId, session_id: sessionId }),
@@ -236,7 +235,7 @@ async function requestChatStream(
 async function requestAssistantUpload(file: File) {
   const body = new FormData();
   body.append("file", file, file.name);
-  const response = await fetch(`${API_URL}/assistant/upload`, { method: "POST", body });
+  const response = await apiRequest("/assistant/upload", { method: "POST", body });
   if (!response.ok) {
     const detail = await response.json().catch(() => null);
     throw new Error(typeof detail?.detail === "string" ? detail.detail : `Document processing failed with status ${response.status}`);
@@ -274,7 +273,7 @@ export function useChatSession(activePage = "home") {
     let cancelled = false;
 
     const loadPersistedSessions = async () => {
-      const response = await fetch(`${API_URL}/assistant/sessions`);
+      const response = await apiRequest("/assistant/sessions");
       if (!response.ok) return;
       const payload = await response.json() as Array<{
         id?: unknown;
@@ -366,10 +365,8 @@ export function useChatSession(activePage = "home") {
   };
 
   const inferTitleInParallel = (conversationId: string) => {
-    void fetch(`${API_URL}/assistant/sessions/${conversationId}/infer-title`, { method: "POST" })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const payload = await response.json() as { id?: unknown; title?: unknown };
+    void apiPost<{ id?: unknown; title?: unknown }>(`/assistant/sessions/${conversationId}/infer-title`)
+      .then((payload) => {
         if (typeof payload.id === "string" && typeof payload.title === "string" && payload.title.trim()) {
           updateSessionTitle(payload.id, payload.title.trim());
         }
@@ -435,7 +432,7 @@ export function useChatSession(activePage = "home") {
     // like a dead button (iOS Safari can take seconds to settle).
     setListening(true);
 
-    const client = new AssistantVoiceClient(API_URL, {
+    const client = new AssistantVoiceClient({
       onStateChange: (state: AssistantVoiceState) => {
         if (state === "listening") setListening(true);
         if (state === "closed") setListening(false);

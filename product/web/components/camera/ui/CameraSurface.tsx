@@ -1,29 +1,84 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import { apiPost } from "@/lib/api";
 import type { CameraSession } from "../session/use-camera-session";
-import type { SamLiveSegmentationState } from "../processing/use-sam-live-segmentation";
+import { captureFrameBlob } from "../processing/capture-frame-blob";
+import type {
+  SegmentationDetection,
+  SegmentationResponse,
+} from "../processing/types";
 import SegmentationOverlay from "./SegmentationOverlay";
 
 export default function CameraSurface({
   session,
   scanning = false,
   statusLabel = "Looking for items",
-  segmentation,
   targetFps = 3,
 }: {
   session: CameraSession;
   scanning?: boolean;
   statusLabel?: string;
-  segmentation?: SamLiveSegmentationState;
   targetFps?: number;
 }) {
+  const [detections, setDetections] = useState<SegmentationDetection[]>([]);
+  const [sentCount, setSentCount] = useState(0);
+  const [receivedCount, setReceivedCount] = useState(0);
+  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const busyRef = useRef(false);
+
   useEffect(() => {
     const video = session.videoRef.current;
     if (!video || !session.stream) return;
     video.srcObject = session.stream;
     void video.play().catch(() => null);
   }, [session.stream, session.videoRef]);
+
+  useEffect(() => {
+    if (!session.stream) return;
+    let active = true;
+
+    const segmentFrame = async () => {
+      if (busyRef.current) return;
+      const frame = await captureFrameBlob(session.videoRef.current, { quality: 0.8 });
+      if (!frame) return;
+
+      busyRef.current = true;
+      setSentCount((count) => count + 1);
+      try {
+        const image = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not read camera frame"));
+          reader.readAsDataURL(frame);
+        });
+        const response = await apiPost<SegmentationResponse>("/assistant/sam3/frame", {
+          image,
+          prompt: "ingredient package",
+          include_confidence: true,
+          include_masks: true,
+        });
+        if (!active) return;
+        setDetections(response.detections ?? []);
+        setReceivedCount((count) => count + 1);
+        setLastLatencyMs(response.latency_ms ?? null);
+        setStatusMessage(null);
+      } catch (caught) {
+        if (!active) return;
+        setStatusMessage(caught instanceof Error ? caught.message : "SAM3 request failed");
+      } finally {
+        busyRef.current = false;
+      }
+    };
+
+    const timer = window.setInterval(() => void segmentFrame(), 1000 / targetFps);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [session.stream, session.videoRef, targetFps]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
@@ -40,7 +95,7 @@ export default function CameraSurface({
             playsInline
             ref={session.videoRef}
           />
-          {scanning && (!segmentation || segmentation.detections.length === 0) ? (
+          {scanning && detections.length === 0 ? (
             <div className="pointer-events-none absolute inset-0">
               <div className="absolute inset-0 ring-1 ring-emerald-300/30" />
 
@@ -66,26 +121,26 @@ export default function CameraSurface({
               </div>
             </div>
           ) : null}
-          {segmentation ? (
+          {session.stream ? (
             <>
-              <SegmentationOverlay detections={segmentation.detections} />
+              <SegmentationOverlay detections={detections} />
 
               <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-3 text-[11px] font-medium">
                 <div className="rounded-full bg-black/60 px-3 py-1.5 text-sky-50 shadow-lg backdrop-blur">
-                  Send · {targetFps} FPS · {segmentation.sentCount}
+                  Send · {targetFps} FPS · {sentCount}
                 </div>
                 <div className="rounded-full bg-black/60 px-3 py-1.5 text-emerald-50 shadow-lg backdrop-blur">
-                  Receive · {segmentation.receivedCount} · {segmentation.detections.length} items
-                  {segmentation.lastLatencyMs != null
-                    ? ` · ${segmentation.lastLatencyMs}ms`
+                  Receive · {receivedCount} · {detections.length} items
+                  {lastLatencyMs != null
+                    ? ` · ${lastLatencyMs}ms`
                     : ""}
                 </div>
               </div>
 
-              {segmentation.statusMessage || segmentation.status === "error" ? (
+              {statusMessage ? (
                 <div className="pointer-events-none absolute inset-x-0 top-20 flex justify-center px-6">
                   <div className="rounded-full bg-red-950/80 px-3 py-1.5 text-xs font-medium text-red-50 shadow-lg backdrop-blur">
-                    {segmentation.statusMessage || "Live segmentation unavailable"}
+                    {statusMessage}
                   </div>
                 </div>
               ) : null}

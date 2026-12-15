@@ -16,8 +16,7 @@ import {
 } from "./AccountingWorkspace";
 import { type Invoice, type Supplier } from "./data";
 import { useAccountingData } from "./useAccountingData";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { apiRequest } from "@/lib/api";
 
 type UploadedDocumentResult = {
   id: number;
@@ -82,7 +81,7 @@ export default function InvoicesPage() {
       const body = new FormData();
       body.append("file", file, file.name);
       setPipelineSteps([]);
-      const response = await fetch(`${API_URL}/accounting/documents/upload/stream`, { method: "POST", body });
+      const response = await apiRequest("/accounting/documents/upload/stream", { method: "POST", body });
       if (!response.ok) {
         const payload = await response.json().catch(() => null);
         throw new Error(typeof payload?.detail === "string" ? payload.detail : `Upload failed with status ${response.status}`);

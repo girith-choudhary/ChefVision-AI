@@ -29,6 +29,8 @@ export interface ShapeHeroProps {
   /** Small line above the title, such as a badge or a link. */
   eyebrow?: ReactNode;
   title?: ReactNode;
+  /** Title size and typography overrides. */
+  titleClassName?: string;
   description?: ReactNode;
   /** Call-to-action buttons under the description. */
   actions?: ReactNode;
@@ -479,6 +481,7 @@ export default function ShapeHero({
   className,
   eyebrow,
   title = "Components with a little gravity",
+  titleClassName,
   description = "Copy-paste components for React, built with Tailwind CSS and Motion. Grab a shape and throw it.",
   actions = <DefaultActions />,
   as: Heading = "h1",
@@ -673,7 +676,12 @@ export default function ShapeHero({
         {eyebrow ? (
           <div className="pointer-events-auto mb-6">{eyebrow}</div>
         ) : null}
-        <Heading className="text-balance font-semibold text-4xl tracking-tight sm:text-6xl">
+        <Heading
+          className={cn(
+            "text-balance font-semibold text-4xl tracking-tight sm:text-6xl",
+            titleClassName
+          )}
+        >
           {title}
         </Heading>
         {description ? (

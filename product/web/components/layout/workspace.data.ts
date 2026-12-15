@@ -105,4 +105,5 @@ export const workspaceOptions: WorkspacePickerOption[] = [
   { value: "inventory", label: "Inventory", group: "Workspace" },
   { value: "accounting", label: "Accounting", group: "Workspace" },
   { value: "menu.items", label: "Menu", group: "Workspace" },
+  { value: "data.traces", label: "Traces", group: "Data" },
 ];

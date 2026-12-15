@@ -13,14 +13,19 @@ from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.services.assistant.client import (
+    DEFAULT_PROVIDER,
     ModelClientError,
     SAMBoxRecord,
     SAMMaskRecord,
     image_media,
     sam3_segment,
 )
+from app.services.traces import service as trace_service
+from app.services.traces.service import ChatTraceContext
 
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -182,29 +187,85 @@ def _error_payload(frame_index: int | None, error: Exception) -> dict[str, Any]:
     }
 
 
+async def _traced_sam3_segment(
+    session: AsyncSession | None,
+    context: ChatTraceContext | None,
+    *,
+    media: Any,
+    prompt: str,
+    config: dict[str, Any],
+) -> Any:
+    """Run one SAM call as the same kind of span used by agent workflows."""
+
+    span = await trace_service.start_llm_span(
+        session,
+        context,
+        name="SAM 3 segmentation",
+        message=json.dumps(config, sort_keys=True),
+        model=settings.meta_sam_model,
+        provider=DEFAULT_PROVIDER.name,
+    )
+    try:
+        result = await sam3_segment(media, prompt, **config)
+        await trace_service.finish_llm_span(
+            session,
+            span,
+            output_text=result.raw_output,
+            usage=result.usage,
+        )
+        return result
+    except Exception as exc:
+        await trace_service.fail_llm_span(session, span, error=exc)
+        raise
+
+
 async def segment_frame(
     request: FrameSegmentationRequest,
+    session: AsyncSession | None = None,
 ) -> dict[str, Any]:
     """Segment one still camera frame and return serializable detections."""
 
+    trace_context = await trace_service.start_chat_turn(
+        session,
+        request.prompt,
+        channel="sam3",
+        metadata={"transport": "http", "endpoint": "frame"},
+    )
+    config = {
+        "include_confidence": request.include_confidence,
+        "mask_encoding": "one_bit" if request.include_masks else "lossless",
+        "timeout": 20,
+    }
     started = time.perf_counter()
     media = image_media(request.image)
-    result = await sam3_segment(
-        media,
-        request.prompt,
-        include_confidence=request.include_confidence,
-        mask_encoding="one_bit" if request.include_masks else "lossless",
-        timeout=20,
-    )
+    try:
+        result = await _traced_sam3_segment(
+            session,
+            trace_context,
+            media=media,
+            prompt=request.prompt,
+            config=config,
+        )
+    except Exception as exc:
+        await trace_service.fail_chat_turn(session, trace_context, error=exc)
+        raise
+
     elapsed_ms = int((time.perf_counter() - started) * 1000)
     frame = result.frames[-1] if result.frames else None
     if frame is None:
-        return {
+        payload = {
             "type": "segmentation",
             "frame": 0,
             "detections": [],
             "latency_ms": elapsed_ms,
+            "usage": result.usage,
         }
+        await trace_service.finish_chat_turn(
+            session,
+            trace_context,
+            reply=json.dumps(payload, sort_keys=True),
+        )
+        return payload
 
     masks_by_object = {mask.object_id: mask for mask in frame.masks}
     detections = [
@@ -218,17 +279,49 @@ async def segment_frame(
         )
         for box in frame.boxes
     ]
-    return {
+    payload = {
         "type": "segmentation",
         "frame": frame.frame,
         "detections": detections,
         "latency_ms": elapsed_ms,
         "usage": result.usage,
     }
+    await trace_service.finish_chat_turn(
+        session,
+        trace_context,
+        reply=json.dumps(payload, sort_keys=True),
+    )
+    return payload
 
 
-async def live_segmentation_session(websocket: WebSocket) -> None:
+async def live_segmentation_session(
+    websocket: WebSocket,
+    session: AsyncSession | None = None,
+) -> None:
     """Receive JSON control messages and binary camera frames over one socket."""
+
+    trace_context: ChatTraceContext | None = None
+    call_count = 0
+    had_error = False
+
+    async def finish_websocket_trace() -> None:
+        nonlocal trace_context
+        if trace_context is None:
+            return
+
+        if had_error:
+            await trace_service.fail_chat_turn(
+                session,
+                trace_context,
+                error=RuntimeError("One or more SAM 3 calls failed"),
+            )
+        else:
+            await trace_service.finish_chat_turn(
+                session,
+                trace_context,
+                reply=json.dumps({"calls": call_count}, sort_keys=True),
+            )
+        trace_context = None
 
     await websocket.accept()
     prompt = "ingredient package"
@@ -250,7 +343,7 @@ async def live_segmentation_session(websocket: WebSocket) -> None:
             "supported_image_types": sorted(ALLOWED_IMAGE_TYPES),
         })
         async def receive_camera_messages() -> None:
-            nonlocal frame_index, include_confidence, include_masks, latest_frame, prompt, target_fps
+            nonlocal frame_index, include_confidence, include_masks, latest_frame, prompt, target_fps, trace_context
             while True:
                 message = await websocket.receive()
                 if message.get("type") == "websocket.disconnect":
@@ -270,6 +363,13 @@ async def live_segmentation_session(websocket: WebSocket) -> None:
                     if message_type not in {"start", "config", "reset"}:
                         await websocket.send_json(_error_payload(None, ValueError(f"Unknown control type: {message_type}")))
                         continue
+                    if message_type == "start" and trace_context is None:
+                        trace_context = await trace_service.start_chat_turn(
+                            session,
+                            str(control.get("prompt") or prompt),
+                            channel="sam3",
+                            metadata={"transport": "websocket", "endpoint": "live"},
+                        )
                     if "prompt" in control:
                         new_prompt = str(control["prompt"]).strip()
                         if not new_prompt or len(new_prompt) > 120:
@@ -310,7 +410,7 @@ async def live_segmentation_session(websocket: WebSocket) -> None:
                     frame_available.set()
 
         async def segment_latest_frames() -> None:
-            nonlocal frame_index, latest_frame
+            nonlocal frame_index, latest_frame, call_count, had_error
             while True:
                 await frame_available.wait()
                 data = latest_frame
@@ -323,6 +423,20 @@ async def live_segmentation_session(websocket: WebSocket) -> None:
                 latest_frame = None
                 frame_available.clear()
                 image = f"data:image/jpeg;base64,{base64.b64encode(data).decode('ascii')}"
+                span = await trace_service.start_llm_span(
+                    session,
+                    trace_context,
+                    name=f"SAM 3 segmentation · frame {current_frame}",
+                    message=json.dumps({
+                        "prompt": prompt,
+                        "include_confidence": include_confidence,
+                        "mask_encoding": "one_bit",
+                        "timeout": 20,
+                    }, sort_keys=True),
+                    model=settings.meta_sam_model,
+                    provider=DEFAULT_PROVIDER.name,
+                )
+                elapsed_ms = 0
                 try:
                     async with semaphore:
                         started = time.perf_counter()
@@ -333,6 +447,13 @@ async def live_segmentation_session(websocket: WebSocket) -> None:
                             mask_encoding="one_bit",
                             timeout=20,
                         )
+                    await trace_service.finish_llm_span(
+                        session,
+                        span,
+                        output_text=result.raw_output,
+                        usage=result.usage,
+                    )
+                    call_count += 1
                     elapsed_ms = int((time.perf_counter() - started) * 1000)
                     frame = result.frames[-1] if result.frames else None
                     if frame is None:
@@ -367,9 +488,17 @@ async def live_segmentation_session(websocket: WebSocket) -> None:
                         "usage": result.usage,
                     })
                 except (ModelClientError, ValueError) as exc:
+                    await trace_service.fail_llm_span(session, span, error=exc)
+                    had_error = True
                     await websocket.send_json(_error_payload(current_frame, exc))
                 except Exception as exc:
+                    await trace_service.fail_llm_span(session, span, error=exc)
+                    had_error = True
                     await websocket.send_json(_error_payload(current_frame, exc))
+                except asyncio.CancelledError as exc:
+                    await trace_service.fail_llm_span(session, span, error=exc)
+                    had_error = True
+                    raise
                 await asyncio.sleep(max(0, 1 / target_fps - elapsed_ms / 1000))
 
         worker = asyncio.create_task(segment_latest_frames())
@@ -381,6 +510,7 @@ async def live_segmentation_session(websocket: WebSocket) -> None:
             if not worker.done():
                 worker.cancel()
                 await asyncio.gather(worker, return_exceptions=True)
+            await finish_websocket_trace()
     except WebSocketDisconnect:
         return
     finally:

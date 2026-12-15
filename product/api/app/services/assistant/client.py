@@ -503,7 +503,7 @@ async def sam3_segment(
                 if raw == "[DONE]":
                     break
                 try:
-                    event: dict[str, Any] = json_loads(raw)
+                    event: dict[str, Any] = json.loads(raw)
                 except ValueError:
                     continue
                 if event.get("type") == "response.output_text.delta":

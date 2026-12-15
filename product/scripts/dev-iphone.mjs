@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const apiDir = path.join(rootDir, "api");
 const webDir = path.join(rootDir, "web");
+const managedChildScript = path.join(rootDir, "scripts/managed-child.mjs");
 const localApiUrl = "http://127.0.0.1:8000";
 const localProxyUrl = "http://127.0.0.1:7100";
 
@@ -31,8 +32,13 @@ function stopAll(signal = "SIGINT") {
 }
 
 function spawnManaged(command, args, options = {}) {
-  const child = spawn(command, args, {
+  const child = spawn(process.execPath, [managedChildScript, "--", command, ...args], {
     ...options,
+    env: {
+      ...process.env,
+      ...options.env,
+      DEV_IPHONE_SUPERVISOR_PID: String(process.pid),
+    },
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -110,6 +116,7 @@ async function waitForNgrokUrl(timeoutMs = 30_000) {
 
 process.on("SIGINT", () => stopAll());
 process.on("SIGTERM", () => stopAll("SIGTERM"));
+process.on("SIGHUP", () => stopAll("SIGHUP"));
 process.on("exit", () => stopAll("SIGTERM"));
 
 const uvicorn = existsSync(path.join(apiDir, ".venv/bin/uvicorn"))

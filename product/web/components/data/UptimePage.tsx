@@ -8,8 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { PageHeader } from "../shared/ui";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { apiGet } from "@/lib/api";
 
 const focusRing =
   "outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/50 focus-visible:ring-offset-2";
@@ -106,9 +105,7 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_URL}/system/endpoints`);
-      if (!res.ok) throw new Error(`API responded ${res.status}`);
-      setCatalog(await res.json());
+      setCatalog(await apiGet<Catalog>("/system/endpoints"));
     } catch {
       setError("Can't reach the API. Start it with uvicorn app.main:app --reload.");
     } finally {
@@ -123,9 +120,7 @@ export default function UptimePage({ hideHeader = false }: { hideHeader?: boolea
   const loadDbStatus = useCallback(async () => {
     setDbStatusLoading(true);
     try {
-      const res = await fetch(`${API_URL}/system/db-status`);
-      if (!res.ok) throw new Error(`API responded ${res.status}`);
-      setDbStatus(await res.json());
+      setDbStatus(await apiGet<DbStatus>("/system/db-status"));
     } catch {
       setDbStatus({
         status: "disconnected",

@@ -1,7 +1,10 @@
 import base64
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, WebSocket, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, WebSocket, status
 import httpx
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_session
 
 from app.services.assistant.live_segmentation import (
     FrameSegmentationRequest,
@@ -15,10 +18,13 @@ router = APIRouter(tags=["live-segmentation"])
 
 
 @router.post("/sam3/frame")
-async def segment_camera_frame(request: FrameSegmentationRequest):
+async def segment_camera_frame(
+    request: FrameSegmentationRequest,
+    session: AsyncSession = Depends(get_session),
+):
     """Segment a single captured camera frame."""
     try:
-        return await segment_frame(request)
+        return await segment_frame(request, session)
     except (httpx.HTTPError, ModelClientError, ValueError) as exc:
         if isinstance(exc, ModelClientError):
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
@@ -31,6 +37,7 @@ async def segment_camera_frame_upload(
     prompt: str = "ingredient package",
     include_masks: bool = True,
     include_confidence: bool = True,
+    session: AsyncSession = Depends(get_session),
 ):
     """Segment an uploaded JPEG, PNG, or WebP camera frame."""
     content = await file.read()
@@ -46,7 +53,7 @@ async def segment_camera_frame_upload(
         include_confidence=include_confidence,
     )
     try:
-        return await segment_frame(request)
+        return await segment_frame(request, session)
     except (httpx.HTTPError, ModelClientError, ValueError) as exc:
         if isinstance(exc, ModelClientError):
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
@@ -54,8 +61,10 @@ async def segment_camera_frame_upload(
 
 
 @router.websocket("/sam3/live")
-async def live_segmentation(websocket: WebSocket):
+async def live_segmentation(
+    websocket: WebSocket,
+    session: AsyncSession = Depends(get_session),
+):
     """Continuous WebSocket segmentation for iPhone camera frames."""
-    await live_segmentation_session(websocket)
-import base64
+    await live_segmentation_session(websocket, session)
 

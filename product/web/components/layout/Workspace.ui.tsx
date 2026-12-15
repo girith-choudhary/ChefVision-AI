@@ -6,7 +6,6 @@ import MainAgentSurface from "../main/MainAgentSurface";
 import {
   CameraSurface,
   useCameraSession,
-  useSamLiveSegmentation,
 } from "@/components/camera";
 import type { PromptAttachment } from "../kokonutui/ai-prompt";
 import { useChatSession } from "../home/use-chat-session";
@@ -85,12 +84,6 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
   const [cameraMode, setCameraMode] = useState(false);
   const [incomingAttachment, setIncomingAttachment] = useState<PromptAttachment | null>(null);
   const camera = useCameraSession();
-  const liveSegmentation = useSamLiveSegmentation({
-    videoRef: camera.videoRef,
-    enabled: cameraMode && camera.stream !== null,
-    prompt: "ingredient package",
-    targetFps: 3,
-  });
 
   function openSession(sessionId: string) {
     chatSession.selectSession(sessionId);
@@ -170,7 +163,6 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
             session={camera}
             scanning={!camera.starting}
             statusLabel="Looking for items"
-            segmentation={liveSegmentation}
             targetFps={3}
           />
         ) : responseMode || displayedPage === "home" ? (

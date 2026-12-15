@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileCode, RefreshCw, Save } from "lucide-react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { apiGet, apiPut } from "@/lib/api";
 
 type KernelStage = {
   order: number;
@@ -26,11 +25,7 @@ export default function KernelEditor() {
 
   const loadStages = useCallback(async () => {
     setError(null);
-    const response = await fetch(`${API_URL}/llm/kernel/stages`);
-    if (!response.ok) {
-      throw new Error(`API responded ${response.status}`);
-    }
-    const loaded: KernelStage[] = await response.json();
+    const loaded = await apiGet<KernelStage[]>("/llm/kernel/stages");
     setStages(loaded);
     setDrafts(Object.fromEntries(loaded.map((stage) => [stage.filename, stage.code])));
     setSelectedFilename((current) => current ?? loaded[0]?.filename ?? null);
@@ -75,18 +70,10 @@ export default function KernelEditor() {
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch(
-        `${API_URL}/llm/kernel/files/${encodeURIComponent(selected.filename)}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code: draft }),
-        },
+      const saved = await apiPut<KernelStage>(
+        `/llm/kernel/files/${encodeURIComponent(selected.filename)}`,
+        { code: draft },
       );
-      if (!response.ok) {
-        throw new Error(`Save failed with status ${response.status}`);
-      }
-      const saved: KernelStage = await response.json();
       setStages((current) => current.map((stage) => stage.filename === saved.filename ? saved : stage));
       setDrafts((current) => ({ ...current, [saved.filename]: saved.code }));
     } catch (caught) {

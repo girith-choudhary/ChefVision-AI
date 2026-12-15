@@ -1,3 +1,5 @@
+import { apiUrl } from "@/lib/api";
+
 export type AssistantVoiceState =
   | "connecting"
   | "listening"
@@ -40,11 +42,8 @@ export type AssistantVoiceHandlers = {
   onClose?: () => void;
 };
 
-import { apiWebsocketUrl } from "@/lib/api";
-
 export class AssistantVoiceClient {
   private handlers: AssistantVoiceHandlers;
-  private apiUrl: string;
   private socket: WebSocket | null = null;
   private inputContext: AudioContext | null = null;
   private outputContext: AudioContext | null = null;
@@ -59,8 +58,7 @@ export class AssistantVoiceClient {
   private state: AssistantVoiceState = "closed";
   private stopping = false;
 
-  constructor(apiUrl: string, handlers: AssistantVoiceHandlers) {
-    this.apiUrl = apiUrl;
+  constructor(handlers: AssistantVoiceHandlers) {
     this.handlers = handlers;
   }
 
@@ -90,7 +88,7 @@ export class AssistantVoiceClient {
     });
     if (this.stopping) throw abortedError();
 
-    const socket = new WebSocket(apiWebsocketUrl("/assistant/voice"));
+    const socket = new WebSocket(apiUrl("/assistant/voice", { connection: "websocket" }));
     socket.binaryType = "arraybuffer";
     this.socket = socket;
 

@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, RefreshCw, Search } from "lucide-react";
 import { PageHeader } from "../shared/ui";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { apiGet } from "@/lib/api";
 
 type TraceSpan = {
   id: string;
@@ -36,7 +35,7 @@ type TraceMessage = {
 type Trace = {
   id: string;
   conversation_id: string | null;
-  channel: "chat" | "voice";
+  channel: "chat" | "voice" | "sam3" | "document_upload";
   conversation_title: string | null;
   status: "running" | "success" | "error";
   started_at: string;
@@ -144,9 +143,7 @@ export default function TracesPage({ hideHeader = false }: { hideHeader?: boolea
     setRefreshing(true);
     setError(null);
     try {
-      const response = await fetch(`${API_URL}/traces?limit=100`);
-      if (!response.ok) throw new Error(`API responded ${response.status}`);
-      setTraces(await response.json());
+      setTraces(await apiGet<Trace[]>("/traces?limit=100"));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to load traces.");
     } finally {
@@ -240,6 +237,7 @@ export default function TracesPage({ hideHeader = false }: { hideHeader?: boolea
               { label: "All", value: "all" },
               { label: "Chat", value: "chat" },
               { label: "Voice", value: "voice" },
+              { label: "SAM3", value: "sam3" },
             ]}
             value={channelFilter}
             onChange={(value) => setChannelFilter(value as ChannelFilter)}

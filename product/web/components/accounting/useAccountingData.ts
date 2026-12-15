@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { apiGet } from "../../lib/api";
+import { apiGet } from "@/lib/api";
 import type { Invoice, InvoiceLine, Supplier } from "./data";
 
 type ApiInvoiceLine = {
@@ -60,8 +60,6 @@ type ApiSupplier = {
   on_time_rate: number | null;
   price_increase_count: number | null;
 };
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 function mapStatus(raw: string): Invoice["status"] {
   if (raw === "received") return "Needs review";

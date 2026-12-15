@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { PageHeader } from "../shared/ui";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+import { apiGet, apiPost, apiRequest } from "@/lib/api";
 
 type Shift = {
   id: number;
@@ -88,15 +87,11 @@ export default function SchedulePage() {
   const loadSchedule = useCallback(async (startDate = weekStart) => {
     setWeekLoading(true);
     try {
-      const response = await fetch(`${API_URL}/timesheet/schedule?start_date=${startDate}`);
-      if (!response.ok) throw new Error(`Schedule request failed (${response.status})`);
-      let data: Schedule = await response.json();
+      let data = await apiGet<Schedule>(`/timesheet/schedule?start_date=${startDate}`);
 
       if (!data.days.length) {
-        await fetch(`${API_URL}/timesheet/weeks/${startDate}`, { method: "POST" });
-        const refreshed = await fetch(`${API_URL}/timesheet/schedule?start_date=${startDate}`);
-        if (!refreshed.ok) throw new Error(`Schedule request failed (${refreshed.status})`);
-        data = await refreshed.json();
+        await apiPost(`/timesheet/weeks/${startDate}`);
+        data = await apiGet<Schedule>(`/timesheet/schedule?start_date=${startDate}`);
       }
 
       setSchedule(data);
@@ -110,9 +105,7 @@ export default function SchedulePage() {
       setLoading(true);
       setError(null);
       try {
-        const response = await fetch(`${API_URL}/timesheet/setup`);
-        if (!response.ok) throw new Error(`Setup request failed (${response.status})`);
-        const data: SetupStatus = await response.json();
+        const data = await apiGet<SetupStatus>("/timesheet/setup");
         setSetup(data);
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : "Unable to load schedule.");
@@ -143,7 +136,7 @@ export default function SchedulePage() {
     setSaving(true);
     setError(null);
     try {
-      const response = await fetch(`${API_URL}/timesheet/setup`, {
+      const response = await apiRequest("/timesheet/setup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ open_time: openTime, close_time: closeTime }),

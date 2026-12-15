@@ -9,8 +9,8 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { PageHeader } from "../shared/ui";
+import { apiGet, apiRequest } from "@/lib/api";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 const ROW_LIMIT = 50;
 
 const focusRing =
@@ -173,9 +173,7 @@ export default function DataPage() {
     setLoadingTables(true);
     setError(null);
     try {
-      const response = await fetch(`${API_URL}/data/tables`);
-      if (!response.ok) throw new Error(`API responded ${response.status}`);
-      const nextTables: DbTable[] = await response.json();
+      const nextTables = await apiGet<DbTable[]>("/data/tables");
       setTables(nextTables);
       return nextTables;
     } catch {
@@ -198,9 +196,7 @@ export default function DataPage() {
         limit: String(ROW_LIMIT),
         offset: String(nextOffset),
       });
-      const response = await fetch(`${API_URL}/data/tables/${encodeURIComponent(table)}/rows?${params}`);
-      if (!response.ok) throw new Error(`API responded ${response.status}`);
-      setTableData(await response.json());
+      setTableData(await apiGet<DbRows>(`/data/tables/${encodeURIComponent(table)}/rows?${params}`));
     } catch {
       setError(`Could not load rows from “${table}”.`);
       setTableData(null);
@@ -211,7 +207,7 @@ export default function DataPage() {
 
   const loadDocuments = useCallback(async () => {
     const params = new URLSearchParams({ limit: "20", offset: "0" });
-    const response = await fetch(`${API_URL}/data/tables/uploaded_documents/rows?${params}`);
+    const response = await apiRequest(`/data/tables/uploaded_documents/rows?${params}`);
     if (!response.ok) return;
     const payload: DbRows = await response.json();
     setDocuments(payload.rows as UploadedDocument[]);
