@@ -113,7 +113,7 @@ async def infer_session_title(
     )
     result = await meta_llm(
         naming_message,
-        provider,
+        provider=provider,
         system=(
             "Create a concise three-to-four-word session title from the exchange. "
             "Return only the title. Do not use quotes or punctuation at the end."

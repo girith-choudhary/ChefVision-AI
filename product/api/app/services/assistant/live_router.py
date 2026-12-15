@@ -20,11 +20,10 @@ router = APIRouter(tags=["live-segmentation"])
 @router.post("/sam3/frame")
 async def segment_camera_frame(
     request: FrameSegmentationRequest,
-    session: AsyncSession = Depends(get_session),
 ):
     """Segment a single captured camera frame."""
     try:
-        return await segment_frame(request, session)
+        return await segment_frame(request)
     except (httpx.HTTPError, ModelClientError, ValueError) as exc:
         if isinstance(exc, ModelClientError):
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
@@ -34,10 +33,9 @@ async def segment_camera_frame(
 @router.post("/sam3/frame/upload")
 async def segment_camera_frame_upload(
     file: UploadFile = File(...),
-    prompt: str = "ingredient package",
+    prompt: str = "object",
     include_masks: bool = True,
     include_confidence: bool = True,
-    session: AsyncSession = Depends(get_session),
 ):
     """Segment an uploaded JPEG, PNG, or WebP camera frame."""
     content = await file.read()
@@ -53,7 +51,7 @@ async def segment_camera_frame_upload(
         include_confidence=include_confidence,
     )
     try:
-        return await segment_frame(request, session)
+        return await segment_frame(request)
     except (httpx.HTTPError, ModelClientError, ValueError) as exc:
         if isinstance(exc, ModelClientError):
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc

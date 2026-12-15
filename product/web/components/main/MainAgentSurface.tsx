@@ -88,7 +88,7 @@ function RequestHeader({
     <div className="flex w-full items-start gap-3">
       <button
         aria-label={`View trace for request: ${prompt}`}
-        className="mt-1 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/10 dark:hover:text-white"
+        className="-mt-1.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/10 dark:hover:text-white"
         onClick={onTrace}
         title="Open interaction trace"
         type="button"

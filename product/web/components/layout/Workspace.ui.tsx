@@ -163,7 +163,6 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
             session={camera}
             scanning={!camera.starting}
             statusLabel="Looking for items"
-            targetFps={3}
           />
         ) : responseMode || displayedPage === "home" ? (
           <MainAgentSurface

@@ -184,16 +184,6 @@ export default function TracesPage({ hideHeader = false }: { hideHeader?: boolea
 
   const selectedTrace =
     filteredTraces.find((trace) => trace.id === selectedTraceId) ?? filteredTraces[0] ?? null;
-  const errors = traces.filter((trace) => trace.status === "error").length;
-  const running = traces.filter((trace) => trace.status === "running").length;
-  const measured = traces.filter((trace) => trace.latency_ms !== null);
-  const averageLatency = measured.length
-    ? Math.round(measured.reduce((total, trace) => total + (trace.latency_ms ?? 0), 0) / measured.length)
-    : 0;
-  const totalCost = traces.reduce(
-    (total, trace) => total + trace.spans.reduce((spanTotal, span) => spanTotal + (span.cost_usd ?? 0), 0),
-    0,
-  );
 
   const selectTrace = (traceId: string) => {
     setSelectedTraceId(traceId);
@@ -212,13 +202,6 @@ export default function TracesPage({ hideHeader = false }: { hideHeader?: boolea
   return (
     <div className="space-y-3">
       {!hideHeader ? <PageHeader title="Traces" /> : null}
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Metric label="Errors" value={String(errors)} />
-        <Metric label="Running" value={String(running)} />
-        <Metric label="Avg latency" value={averageLatency ? `${averageLatency} ms` : "—"} />
-        <Metric label="AI cost" value={totalCost ? `$${totalCost.toFixed(2)}` : "—"} />
-      </div>
 
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex flex-wrap items-center gap-2">

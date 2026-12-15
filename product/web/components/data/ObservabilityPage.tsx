@@ -3,7 +3,6 @@
 import { Activity, GitBranch } from "lucide-react";
 import TracesPage from "./TracesPage";
 import UptimePage from "./UptimePage";
-import { PageHeader } from "../shared/ui";
 
 type ObservabilityView = "data.traces" | "data.uptime";
 
@@ -23,29 +22,26 @@ export default function ObservabilityPage({
 
   return (
     <div className="space-y-3">
-      <PageHeader
-        title={activeView === "data.traces" ? "Traces" : "Uptime"}
-        action={
-          <div className="flex h-10 items-center rounded-xl bg-slate-100 p-1">
-            {[
-              { id: "data.traces" as const, label: "Traces", icon: GitBranch },
-              { id: "data.uptime" as const, label: "Uptime", icon: Activity },
-            ].map((view) => (
-              <button
-                key={view.id}
-                type="button"
-                onClick={() => onNavigate?.(view.id)}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${focusRing} ${
-                  activeView === view.id ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                <view.icon className="size-3.5" />
-                {view.label}
-              </button>
-            ))}
-          </div>
-        }
-      />
+      <div className="flex items-center justify-start">
+        <div className="flex h-10 items-center rounded-xl bg-slate-100 p-1">
+          {[
+            { id: "data.traces" as const, label: "Traces", icon: GitBranch },
+            { id: "data.uptime" as const, label: "Uptime", icon: Activity },
+          ].map((view) => (
+            <button
+              key={view.id}
+              type="button"
+              onClick={() => onNavigate?.(view.id)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${focusRing} ${
+                activeView === view.id ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              <view.icon className="size-3.5" />
+              {view.label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {activeView === "data.traces" ? (
         <TracesPage hideHeader />
