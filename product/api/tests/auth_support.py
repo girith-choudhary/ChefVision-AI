@@ -33,7 +33,8 @@ async def _ensure_identity(restaurant_id: int) -> int:
         user_id = await connection.fetchval(
             "INSERT INTO users (external_id, email, display_name) "
             "VALUES ($1, $2, $3) "
-            "ON CONFLICT (external_id) DO NOTHING "
+            "ON CONFLICT (external_id) DO UPDATE "
+            "SET email = EXCLUDED.email, display_name = EXCLUDED.display_name "
             "RETURNING id",
             TEST_EXTERNAL_USER_ID,
             TEST_USER_EMAIL,

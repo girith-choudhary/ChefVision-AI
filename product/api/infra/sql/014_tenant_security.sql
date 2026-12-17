@@ -1,5 +1,5 @@
 -- Tenant identity, request audit fields, and row-level security.
--- Apply after 012_background_agents.sql.
+-- Apply after 013_schema_reconciliation.sql.
 
 BEGIN;
 

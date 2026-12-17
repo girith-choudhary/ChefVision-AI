@@ -1,4 +1,4 @@
--- Schema reconciliation after 013_tenant_security.sql.
+-- Schema reconciliation after 012_background_agents.sql.
 -- Generated from SQLAlchemy metadata for tables previously created by create_all(),
 -- followed by explicit tenant-key and audit repairs. This file is idempotent.
 

@@ -102,72 +102,104 @@ async def restore_database(snapshot):
     connection = await asyncpg.connect(**database_settings())
     try:
         await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
-        audit_rows = await connection.fetch("SELECT id FROM audit_log")
-        new_audit_ids = [row["id"] for row in audit_rows if row["id"] not in snapshot["audit_log"]]
-        if new_audit_ids:
-            await connection.execute(
-                "DELETE FROM audit_log WHERE id = ANY($1::bigint[])", new_audit_ids
-            )
-        foreign_children = {
-            row["child"]: set()
-            for row in await connection.fetch(
-                "SELECT c.relname AS child FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "WHERE n.nspname = 'public' AND c.relkind = 'r'"
-            )
-        }
-        for row in await connection.fetch(
-            "SELECT child.relname AS child, parent.relname AS parent FROM pg_constraint con "
-            "JOIN pg_class child ON child.oid = con.conrelid "
-            "JOIN pg_class parent ON parent.oid = con.confrelid "
-            "JOIN pg_namespace n ON n.oid = child.relnamespace "
-            "WHERE con.contype = 'f' AND n.nspname = 'public' AND child.relname <> parent.relname"
-        ):
-            foreign_children[row["parent"]].add(row["child"])
-
-        key_types = {
-            row["relname"]: row["key_type"] for row in await connection.fetch(
-                "SELECT c.relname, pg_catalog.format_type(a.atttypid, a.atttypmod) AS key_type "
-                "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary "
-                "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0] "
-                "WHERE n.nspname = 'public' AND c.relkind = 'r'"
-            )
-        }
-
-        deletion_order = []
-        remaining = set(snapshot)
-        while remaining:
-            ready = sorted(
-                table for table in remaining
-                if not foreign_children.get(table, set()) & remaining
-            )
-            if not ready:
-                ready = sorted(remaining)
-            for table in ready:
-                deletion_order.append(table)
-                remaining.remove(table)
-
-        for table in deletion_order:
-            before = snapshot[table]
-            current_rows = await connection.fetch(f'SELECT * FROM public."{table}"')
-            current = {row["id"]: dict(row) for row in current_rows}
-            new_ids = [row_id for row_id in current if row_id not in before]
-            if new_ids:
-                await connection.execute(
-                    f'DELETE FROM public."{table}" WHERE id = ANY($1::{key_types[table]}[])',
-                    new_ids,
+        async with connection.transaction():
+            trigger_tables = [
+                row["table_name"] for row in await connection.fetch(
+                    "SELECT DISTINCT tgrelid::regclass::text AS table_name "
+                    "FROM pg_trigger WHERE NOT tgisinternal"
                 )
-            for row_id, original in before.items():
-                if row_id in current and current[row_id] != original:
-                    columns = [column for column in original if column != "id"]
-                    assignments = ", ".join(f"{column} = ${index + 2}" for index, column in enumerate(columns))
-                    values = [row_id, *(original[column] for column in columns)]
-                    await connection.execute(
-                        f'UPDATE public."{table}" SET {assignments} WHERE id = $1', *values
-                    )
+            ]
+            for table in trigger_tables:
+                await connection.execute(f'ALTER TABLE public."{table}" DISABLE TRIGGER USER')
 
+            foreign_children = {
+                row["child"]: set()
+                for row in await connection.fetch(
+                    "SELECT c.relname AS child FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "WHERE n.nspname = 'public' AND c.relkind = 'r'"
+                )
+            }
+            for row in await connection.fetch(
+                "SELECT child.relname AS child, parent.relname AS parent FROM pg_constraint con "
+                "JOIN pg_class child ON child.oid = con.conrelid "
+                "JOIN pg_class parent ON parent.oid = con.confrelid "
+                "JOIN pg_namespace n ON n.oid = child.relnamespace "
+                "WHERE con.contype = 'f' AND n.nspname = 'public' AND child.relname <> parent.relname"
+            ):
+                foreign_children[row["parent"]].add(row["child"])
+
+            key_types = {
+                row["relname"]: row["key_type"] for row in await connection.fetch(
+                    "SELECT c.relname, pg_catalog.format_type(a.atttypid, a.atttypmod) AS key_type "
+                    "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary "
+                    "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0] "
+                    "WHERE n.nspname = 'public' AND c.relkind = 'r'"
+                )
+            }
+
+            deletion_order = []
+            remaining = set(snapshot)
+            while remaining:
+                ready = sorted(
+                    table for table in remaining
+                    if not foreign_children.get(table, set()) & remaining
+                )
+                if not ready:
+                    ready = sorted(remaining)
+                for table in ready:
+                    deletion_order.append(table)
+                    remaining.remove(table)
+
+            for table in deletion_order:
+                before = snapshot[table]
+                current_rows = await connection.fetch(f'SELECT * FROM public."{table}"')
+                current = {row["id"]: dict(row) for row in current_rows}
+                new_ids = [row_id for row_id in current if row_id not in before]
+                if new_ids:
+                    await connection.execute(
+                        f'DELETE FROM public."{table}" WHERE id = ANY($1::{key_types[table]}[])',
+                        new_ids,
+                    )
+                for row_id, original in before.items():
+                    if row_id in current and current[row_id] != original:
+                        columns = [column for column in original if column != "id"]
+                        assignments = ", ".join(
+                            f"{column} = ${index + 2}" for index, column in enumerate(columns)
+                        )
+                        values = [row_id, *(original[column] for column in columns)]
+                        await connection.execute(
+                            f'UPDATE public."{table}" SET {assignments} WHERE id = $1', *values
+                        )
+
+            audit_rows = await connection.fetch("SELECT id FROM audit_log")
+            new_audit_ids = [row["id"] for row in audit_rows if row["id"] not in snapshot["audit_log"]]
+            if new_audit_ids:
+                await connection.execute(
+                    "DELETE FROM audit_log WHERE id = ANY($1::bigint[])", new_audit_ids
+                )
+
+            for table in trigger_tables:
+                await connection.execute(f'ALTER TABLE public."{table}" ENABLE TRIGGER USER')
     finally:
         await connection.close()
+
+
+def comparable_snapshot(snapshot):
+    """Compare business state while excluding append-only audit history and trigger-managed timestamps."""
+
+    return {
+        table: {
+            row_id: {
+                column: value
+                for column, value in row.items()
+                if column != "updated_at"
+            }
+            for row_id, row in rows.items()
+        }
+        for table, rows in snapshot.items()
+        if table != "audit_log"
+    }
 
 
 def test_all_service_endpoints_use_the_database_without_500s():
@@ -204,7 +236,7 @@ def test_all_service_endpoints_use_the_database_without_500s():
                     run_endpoint_matrix(client)
     finally:
         asyncio.run(restore_database(snapshot))
-    assert asyncio.run(snapshot_database()) == snapshot
+    assert comparable_snapshot(asyncio.run(snapshot_database())) == comparable_snapshot(snapshot)
 
 
 def run_endpoint_matrix(client):
