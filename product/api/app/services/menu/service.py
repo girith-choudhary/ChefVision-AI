@@ -105,7 +105,7 @@ async def get_ingredients(
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     result = await session.execute(
         text(
-            "SELECT id, name, category, base_unit, description, active, created_at, updated_at "
+            "SELECT id, name, category, base_unit, description, active "
             "FROM items" + where + " ORDER BY name"
         ),
         params,
@@ -118,7 +118,7 @@ async def create_ingredient(session: AsyncSession, payload: IngredientCreate) ->
         text(
             "INSERT INTO items (name, category, base_unit, description, active) "
             "VALUES (:name, :category, :base_unit, :description, :active) "
-            "RETURNING id, name, category, base_unit, description, active, created_at, updated_at"
+            "RETURNING id, name, category, base_unit, description, active"
         ),
         payload.model_dump(),
     )
@@ -388,7 +388,10 @@ async def get_stock_variance(session: AsyncSession, restaurant_id: int, days: in
     result = await session.execute(
         text(
             "SELECT icl.id, icl.inventory_count_id, ic.counted_at, i.name AS item_name, i.base_unit, "
-            "icl.system_quantity, icl.counted_quantity, icl.variance "
+            "icl.system_quantity, icl.counted_quantity, "
+            # The live table has no stored variance column; the canonical SQL
+            # schema defines it as a generated counted minus system column.
+            "(icl.counted_quantity - icl.system_quantity) AS variance "
             "FROM inventory_count_lines icl "
             "JOIN inventory_counts ic ON ic.id = icl.inventory_count_id "
             "JOIN items i ON i.id = icl.item_id "

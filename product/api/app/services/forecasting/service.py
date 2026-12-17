@@ -906,11 +906,11 @@ async def import_pos_receipts(
             if receipt_id is None:
                 result = await session.execute(
                     text("""
-                        INSERT INTO customer_receipts (restaurant_id, receipt_number, business_date, channel, closed_at)
-                        VALUES (:r, :n, :d, :c, CAST(:closed_at AS TIMESTAMPTZ)) RETURNING id
+                        INSERT INTO customer_receipts (restaurant_id, receipt_number, business_date, closed_at)
+                        VALUES (:r, :n, :d, CAST(:closed_at AS TIMESTAMPTZ)) RETURNING id
                     """),
                     {"r": restaurant_id, "n": receipt.receipt_number, "d": receipt.business_date,
-                     "c": receipt.channel, "closed_at": receipt.closed_at},
+                     "closed_at": receipt.closed_at},
                 )
                 receipt_id = result.scalar_one()
             for item in receipt.items:

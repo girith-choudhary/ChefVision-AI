@@ -45,8 +45,8 @@ async def import_sales(
     receipt_values = {**payload.model_dump(exclude={"lines"}), "restaurant_id": restaurant_id}
     result = await session.execute(
         text(
-            "INSERT INTO customer_receipts (restaurant_id, receipt_number, business_date, channel, closed_at) "
-            "VALUES (:restaurant_id, :receipt_number, :business_date, :channel, :closed_at) "
+            "INSERT INTO customer_receipts (restaurant_id, receipt_number, business_date, closed_at) "
+            "VALUES (:restaurant_id, :receipt_number, :business_date, :closed_at) "
             "ON CONFLICT (restaurant_id, receipt_number) DO NOTHING RETURNING id"
         ),
         receipt_values,
