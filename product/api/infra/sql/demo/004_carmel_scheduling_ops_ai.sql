@@ -121,7 +121,7 @@ INSERT INTO timesheets (
 OVERRIDING SYSTEM VALUE
 SELECT 930000 + (schedule_row.schedule_seq * 2) + CASE WHEN event.type = 'clock_in' THEN 1 ELSE 2 END,
        schedule_row.employee_id,
-       event.type::timesheet_event_type,
+       event.type::text,
        schedule_row.scheduled_date::timestamp
          + CASE WHEN event.type = 'clock_in'
                 THEN schedule_row.start_time

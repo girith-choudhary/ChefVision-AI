@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import ThemeToggle from "./ThemeToggle";
 
 /**
@@ -11,12 +11,14 @@ export default function WorkspaceShell({
   actions,
   children,
   menuPanel,
+  mainRef,
   bare = false,
 }: {
   topSection?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   menuPanel?: ReactNode;
+  mainRef?: Ref<HTMLElement>;
   bare?: boolean;
 }) {
   return (
@@ -41,6 +43,7 @@ export default function WorkspaceShell({
         </>
       )}
       <main
+        ref={mainRef}
         className={`app-scrollbar min-h-0 w-full flex-1 ${
           bare
             ? "overflow-hidden bg-black"

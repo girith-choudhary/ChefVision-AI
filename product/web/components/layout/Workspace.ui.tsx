@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ChatBarLayer from "../chat-layer/ChatBarLayer";
 import MainAgentSurface from "../main/MainAgentSurface";
 import {
@@ -83,6 +83,7 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [cameraMode, setCameraMode] = useState(false);
   const [incomingAttachment, setIncomingAttachment] = useState<PromptAttachment | null>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
   const camera = useCameraSession();
 
   function openSession(sessionId: string) {
@@ -141,6 +142,7 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
     <>
       <WorkspaceShell
         bare={false}
+        mainRef={mainRef}
         topSection={workspacePicker(
           displayedPage,
           navigateToPage,
@@ -167,6 +169,7 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
         ) : responseMode || displayedPage === "home" ? (
           <MainAgentSurface
             activeSession={chatSession.activeSession}
+            scrollRef={mainRef}
             thinking={chatSession.thinking}
             pendingPrompt={chatSession.pendingPrompt}
             pendingText={chatSession.pendingText}

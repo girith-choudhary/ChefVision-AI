@@ -11,6 +11,7 @@ from typing import Any, Literal
 import httpx
 from fastapi import APIRouter, FastAPI
 
+from app.core.context import current_request_headers
 from app.services.assistant.ai_tool import AI_TOOL_ATTR
 
 
@@ -254,6 +255,7 @@ async def execute_tool(
     tool_name: str,
     registry: dict[str, dict[str, Any]],
     arguments: dict[str, Any],
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     spec = registry.get(tool_name)
     if spec is None:
@@ -309,15 +311,19 @@ async def execute_tool(
             )
 
     transport = httpx.ASGITransport(app=app)
+    forward_headers = headers if headers is not None else current_request_headers()
     async with httpx.AsyncClient(transport=transport, base_url="http://assistant") as client:
         if files:
-            response = await client.request(method, path, params=query, files=files)
+            response = await client.request(
+                method, path, params=query, files=files, headers=forward_headers
+            )
         else:
             response = await client.request(
                 method,
                 path,
                 params=query,
                 json=arguments.get("body"),
+                headers=forward_headers,
             )
         request_query = re.sub(r"^https?://[^/]+", "", str(response.request.url))
         logger.info(

@@ -2,6 +2,9 @@
 
 import { Moon, Sun } from "lucide-react";
 
+import { iconButtonGhost, iconSize } from "@/lib/icon-styles";
+import { cn } from "@/lib/utils";
+
 export default function ThemeToggle() {
   const toggleTheme = () => {
     const root = document.documentElement;
@@ -22,13 +25,13 @@ export default function ThemeToggle() {
   return (
     <button
       aria-label="Toggle dark mode"
-      className="flex size-8 shrink-0 items-center justify-center rounded-full text-black transition-colors hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
+      className={iconButtonGhost}
       onClick={toggleTheme}
       title="Toggle dark mode"
       type="button"
     >
-      <Moon aria-hidden="true" className="size-5 dark:hidden" />
-      <Sun aria-hidden="true" className="hidden size-5 dark:block" />
+      <Moon aria-hidden="true" className={cn(iconSize, "dark:hidden")} />
+      <Sun aria-hidden="true" className={cn(iconSize, "hidden dark:block")} />
     </button>
   );
 }

@@ -269,6 +269,7 @@ async def stream_chat(
     app: Any = None,
     page_id: ChatPageId | None = None,
     conversation_id: UUID | None = None,
+    headers: dict[str, str] | None = None,
 ):
     """Downstream 2 — SSE: wrap the same upstream in `data: {...}` events.
 
@@ -325,7 +326,7 @@ async def stream_chat(
                     provider="chefvision",
                 )
                 try:
-                    result = await execute_tool(app, tool_name, registry, arguments)
+                    result = await execute_tool(app, tool_name, registry, arguments, headers=headers)
                     await trace_service.finish_llm_span(
                         session,
                         tool_span,

@@ -3,11 +3,14 @@
 
 BEGIN;
 
-INSERT INTO recipes (restaurant_id, name, category, price)
+INSERT INTO recipes (restaurant_id, name, category, price, active, created_at, updated_at)
 SELECT r.id,
        seed.name,
        seed.category,
-       seed.price
+       seed.price,
+       true,
+       NOW(),
+       NOW()
 FROM (VALUES
     ('Margherita', 'Pizza', 17.00),
     ('Pepperoni Classica', 'Pizza', 19.00),
@@ -20,12 +23,17 @@ FROM (VALUES
     ('Rigatoni al Forno', 'Pasta', 23.00)
 ) AS seed(name, category, price)
 JOIN restaurants r ON r.name = 'Carmel'
-ON CONFLICT (restaurant_id, name) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM recipes existing
+    WHERE existing.restaurant_id = r.id AND existing.name = seed.name
+);
 
-INSERT INTO recipe_items (recipe_id, item_id, quantity)
+INSERT INTO recipe_items (recipe_id, item_id, quantity, created_at, updated_at)
 SELECT recipe.id,
        item.id,
-       seed.quantity
+       seed.quantity,
+       NOW(),
+       NOW()
 FROM (VALUES
     ('Margherita', '00 Pizza Flour', 0.35),
     ('Margherita', 'Crushed Tomatoes', 0.18),
@@ -109,18 +117,21 @@ WITH RECURSIVE date_series AS (
     CROSS JOIN generate_series(1, 6) AS receipt_seq
 )
 INSERT INTO customer_receipts (
-    restaurant_id, receipt_number, business_date, channel, closed_at
+    restaurant_id, receipt_number, business_date, closed_at
 )
 SELECT r.id,
        'R-' || TO_CHAR(rd.business_date, 'YYYYMMDD') || '-' || LPAD(rd.receipt_seq::text, 3, '0'),
        rd.business_date,
-       CASE WHEN rd.receipt_seq <= 2 THEN 'online' ELSE 'in_person' END,
        rd.business_date::timestamp
          + CASE WHEN rd.receipt_seq <= 2 THEN INTERVAL '13 hour' ELSE INTERVAL '19 hour' END
          + (rd.receipt_seq * INTERVAL '7 minute')
 FROM receipt_dates rd
 JOIN restaurants r ON r.name = 'Carmel'
-ON CONFLICT (restaurant_id, receipt_number) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM customer_receipts existing
+    WHERE existing.restaurant_id = r.id
+      AND existing.receipt_number = 'R-' || TO_CHAR(rd.business_date, 'YYYYMMDD') || '-' || LPAD(rd.receipt_seq::text, 3, '0')
+);
 
 WITH RECURSIVE date_series AS (
     SELECT (CURRENT_DATE - 9)::date AS business_date, 1 AS day_seq
@@ -155,21 +166,25 @@ WITH RECURSIVE date_series AS (
     WHERE match_seq = ranked_menu_seq
 )
 INSERT INTO customer_receipt_items (
-    customer_receipt_id, recipe_id, quantity, gross_price, discount, net_price
+    customer_receipt_id, recipe_id, quantity, gross_price, discount, net_price, created_at
 )
 SELECT receipt.id,
        matched.id,
        1 + ((matched.day_seq * 3 + matched.receipt_seq * 2 + matched.id) % 3),
        ROUND(matched.price * (1 + ((matched.day_seq * 3 + matched.receipt_seq * 2 + matched.id) % 3)), 2),
        0,
-       ROUND(matched.price * (1 + ((matched.day_seq * 3 + matched.receipt_seq * 2 + matched.id) % 3)), 2)
+       ROUND(matched.price * (1 + ((matched.day_seq * 3 + matched.receipt_seq * 2 + matched.id) % 3)), 2),
+       NOW()
 FROM matched_menu matched
 JOIN restaurants r ON r.name = 'Carmel'
 JOIN customer_receipts receipt
   ON receipt.restaurant_id = r.id
  AND receipt.business_date = matched.business_date
  AND receipt.receipt_number = 'R-' || TO_CHAR(matched.business_date, 'YYYYMMDD') || '-' || LPAD(matched.receipt_seq::text, 3, '0')
-ON CONFLICT (customer_receipt_id, recipe_id) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM customer_receipt_items existing
+    WHERE existing.customer_receipt_id = receipt.id AND existing.recipe_id = matched.id
+);
 
 INSERT INTO item_transactions (
     restaurant_id, item_id, transaction_type, quantity_delta, reason,
@@ -302,7 +317,10 @@ JOIN items item ON item.name = ANY(seed.item_names)
 JOIN item_stock stock
   ON stock.restaurant_id = r.id
  AND stock.item_id = item.id
-ON CONFLICT (inventory_count_id, item_id) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM inventory_count_lines existing
+    WHERE existing.inventory_count_id = count.id AND existing.item_id = item.id
+);
 
 INSERT INTO inventory_count_lines (
     inventory_count_id, item_id, system_quantity, counted_quantity
@@ -332,7 +350,10 @@ JOIN items item ON item.name = ANY(seed.item_names)
 JOIN item_stock stock
   ON stock.restaurant_id = r.id
  AND stock.item_id = item.id
-ON CONFLICT (inventory_count_id, item_id) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM inventory_count_lines existing
+    WHERE existing.inventory_count_id = count.id AND existing.item_id = item.id
+);
 
 INSERT INTO inventory_count_lines (
     inventory_count_id, item_id, system_quantity, counted_quantity
@@ -353,7 +374,10 @@ JOIN items item ON item.name = ANY(seed.item_names)
 JOIN item_stock stock
   ON stock.restaurant_id = r.id
  AND stock.item_id = item.id
-ON CONFLICT (inventory_count_id, item_id) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM inventory_count_lines existing
+    WHERE existing.inventory_count_id = count.id AND existing.item_id = item.id
+);
 
 INSERT INTO item_transactions (
     restaurant_id, item_id, transaction_type, quantity_delta, reason,
@@ -362,7 +386,7 @@ INSERT INTO item_transactions (
 SELECT count.restaurant_id,
        line.item_id,
        'count_adjustment',
-       line.variance,
+       line.counted_quantity - line.system_quantity,
        'Stock count variance',
        count.id,
        COALESCE(cost.unit_cost, 0),
@@ -379,7 +403,7 @@ LEFT JOIN LATERAL (
 ) cost ON true
 WHERE count.restaurant_id = (SELECT id FROM restaurants WHERE name = 'Carmel')
   AND count.count_number = 'CNT-CARMEL-1118'
-  AND line.variance <> 0
+  AND line.counted_quantity - line.system_quantity <> 0
   AND NOT EXISTS (
       SELECT 1
       FROM item_transactions existing

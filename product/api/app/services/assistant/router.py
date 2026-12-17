@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, File, Request, UploadFile, WebSocket
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Header, Request, UploadFile, WebSocket
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,8 +40,16 @@ async def chat_stream(
     payload: ChatStreamIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
+    authorization: Annotated[str | None, Header()] = None,
+    selected_restaurant_id: Annotated[int | None, Header(alias="X-Restaurant-ID")] = None,
 ):
     """SSE stream: `data: {"delta": ...}` chunks, then `data: {"done": true, ...}`."""
+    tool_headers: dict[str, str] = {}
+    if authorization:
+        tool_headers["Authorization"] = authorization
+    if selected_restaurant_id is not None:
+        tool_headers["X-Restaurant-ID"] = str(selected_restaurant_id)
+
     return StreamingResponse(
         tools.stream_chat(
             payload.message,
@@ -47,6 +57,7 @@ async def chat_stream(
             app=request.app,
             page_id=payload.page_id,
             conversation_id=payload.session_id,
+            headers=tool_headers or None,
         ),
         media_type="text/event-stream",
         headers={

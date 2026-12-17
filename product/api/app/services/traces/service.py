@@ -377,16 +377,19 @@ async def get_chat_sessions(session: AsyncSession, *, limit: int = 100) -> list[
     traces = (await session.scalars(
         select(AITrace)
         .where(AITrace.conversation_id.in_(conversation_ids))
-        .order_by(AITrace.started_at.desc())
+        .order_by(AITrace.started_at.asc())
     )).all()
-    traces_by_conversation: dict[uuid.UUID, AITrace] = {
-        trace.conversation_id: trace
-        for trace in reversed(traces)
-        if trace.conversation_id is not None
-    }
+    # Every turn of a conversation, oldest first, so clients can restore the
+    # full transcript instead of only the latest exchange.
+    turns_by_conversation: dict[uuid.UUID, list[AITrace]] = {}
+    for trace in traces:
+        if trace.conversation_id is not None:
+            turns_by_conversation.setdefault(trace.conversation_id, []).append(trace)
+
     message_ids = {
         message_id
-        for trace in traces_by_conversation.values()
+        for turns in turns_by_conversation.values()
+        for trace in turns
         for message_id in (trace.input_message_id, trace.output_message_id)
         if message_id
     }
@@ -397,20 +400,30 @@ async def get_chat_sessions(session: AsyncSession, *, limit: int = 100) -> list[
         )).all()
     } if message_ids else {}
 
-    return [
-        {
+    def _turn_payload(trace: AITrace) -> dict:
+        return {
+            "trace_id": str(trace.id),
+            "status": trace.status,
+            "started_at": trace.started_at.isoformat(),
+            "input": _message_summary(messages.get(trace.input_message_id)),
+            "output": _message_summary(messages.get(trace.output_message_id)),
+        }
+
+    payload = []
+    for conversation in conversations:
+        turns = turns_by_conversation.get(conversation.id, [])
+        latest_trace = turns[-1] if turns else None
+        payload.append({
             "id": str(conversation.id),
             "title": conversation.title,
             "created_at": conversation.created_at.isoformat(),
             "updated_at": conversation.updated_at.isoformat(),
-            "trace_id": str(chat_trace.id) if (chat_trace := traces_by_conversation.get(conversation.id)) else None,
-            "status": chat_trace.status if (chat_trace := traces_by_conversation.get(conversation.id)) else "unknown",
-            "input": _message_summary(
-                messages.get(chat_trace.input_message_id)
-            ) if (chat_trace := traces_by_conversation.get(conversation.id)) else None,
-            "output": _message_summary(
-                messages.get(chat_trace.output_message_id)
-            ) if (chat_trace := traces_by_conversation.get(conversation.id)) else None,
-        }
-        for conversation in conversations
-    ]
+            # Latest-turn fields kept for existing consumers; new clients should
+            # read the full transcript from `turns`.
+            "trace_id": str(latest_trace.id) if latest_trace else None,
+            "status": latest_trace.status if latest_trace else "unknown",
+            "input": _message_summary(messages.get(latest_trace.input_message_id)) if latest_trace else None,
+            "output": _message_summary(messages.get(latest_trace.output_message_id)) if latest_trace else None,
+            "turns": [_turn_payload(trace) for trace in turns],
+        })
+    return payload

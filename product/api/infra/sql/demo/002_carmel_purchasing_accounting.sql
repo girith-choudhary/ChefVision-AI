@@ -114,11 +114,14 @@ JOIN purchase_orders po
  AND po.supplier_id = s.id
  AND po.order_number = seed.order_number
 JOIN items i ON i.name = seed.item_name
-ON CONFLICT (purchase_order_id, item_id) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM purchase_order_items existing
+    WHERE existing.purchase_order_id = po.id AND existing.item_id = i.id
+);
 
 INSERT INTO invoices (
     restaurant_id, supplier_id, purchase_order_id, invoice_number, status,
-    invoice_date, due_date, notes
+    invoice_date, due_date, notes, subtotal, tax, total, currency
 )
 SELECT r.id,
        s.id,
@@ -127,7 +130,11 @@ SELECT r.id,
        'posted',
        seed.invoice_date,
        seed.invoice_date + INTERVAL '30 days',
-       seed.notes
+       seed.notes,
+       0,
+       0,
+       0,
+       'USD'
 FROM (VALUES
     ('GG-INV-2655', 'Golden Gate Dry Goods', NULL::varchar, DATE '2026-10-25', 'Earlier dry-goods price snapshot.'),
     ('BC-INV-9108', 'Bellagio Cheese Company', NULL::varchar, DATE '2026-10-27', 'Earlier cheese and dairy price snapshot.'),
@@ -141,15 +148,21 @@ LEFT JOIN purchase_orders po
   ON po.restaurant_id = r.id
  AND po.supplier_id = s.id
  AND po.order_number = seed.order_number
-ON CONFLICT (restaurant_id, supplier_id, invoice_number) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM invoices existing
+    WHERE existing.restaurant_id = r.id
+      AND existing.supplier_id = s.id
+      AND existing.invoice_number = seed.invoice_number
+);
 
 INSERT INTO invoice_items (
-    invoice_id, item_id, purchase_order_item_id, quantity, unit_cost, line_total, currency
+    invoice_id, item_id, purchase_order_item_id, quantity, unit, unit_cost, line_total, currency
 )
 SELECT inv.id,
        i.id,
        poi.id,
        seed.quantity,
+       i.base_unit,
        seed.unit_cost,
        ROUND(seed.quantity * seed.unit_cost, 2),
        'USD'
@@ -207,7 +220,12 @@ JOIN items i ON i.name = seed.item_name
 LEFT JOIN purchase_order_items poi
   ON poi.purchase_order_id = inv.purchase_order_id
  AND poi.item_id = i.id
-ON CONFLICT (invoice_id, item_id, unit_cost) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM invoice_items existing
+    WHERE existing.invoice_id = inv.id
+      AND existing.item_id = i.id
+      AND existing.unit_cost = seed.unit_cost
+);
 
 UPDATE invoices inv
 SET subtotal = line_totals.subtotal,

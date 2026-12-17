@@ -25,7 +25,11 @@ type ChatStep = {
 };
 
 export type ChatExchange = {
-  id: number;
+  // Two disjoint namespaces: server-owned exchanges carry the backend's
+  // identity (`trace-…` / `conv-…`); optimistic in-flight ones mint
+  // `local-…`. React keys derive from this, so the namespaces can never
+  // collide the way the old positional `index + 1` ids did.
+  id: string;
   prompt: string;
   traceId?: string | null;
   ui: UINode;
@@ -272,6 +276,31 @@ export function useChatSession(activePage = "home") {
   useEffect(() => {
     let cancelled = false;
 
+    type SessionTurnPayload = {
+      trace_id?: unknown;
+      input?: { content?: unknown } | null;
+      output?: { content?: unknown } | null;
+    };
+
+    // One persisted server turn → one exchange. The exchange id comes from
+    // the server's trace id; turns without a usable trace id fall back to a
+    // stable conversation-position id.
+    const exchangeFromTurn = (conversationId: string, turnIndex: number, turn: SessionTurnPayload): ChatExchange | null => {
+      const prompt = typeof turn.input?.content === "string" ? turn.input.content : "";
+      const response = typeof turn.output?.content === "string" ? turn.output.content : "";
+      if (!response) return null;
+      const traceId = typeof turn.trace_id === "string" && turn.trace_id ? turn.trace_id : null;
+      return {
+        id: traceId ? `trace-${traceId}` : `conv-${conversationId}-${turnIndex}`,
+        prompt,
+        traceId,
+        ui: { component: "Text", content: response, size: "base" } as UINode,
+        attachments: [] as PromptAttachment[],
+        sources: [] as ChatSource[],
+        calls: [] as ToolCallItem[],
+      };
+    };
+
     const loadPersistedSessions = async () => {
       const response = await apiRequest("/assistant/sessions");
       if (!response.ok) return;
@@ -279,6 +308,8 @@ export function useChatSession(activePage = "home") {
         id?: unknown;
         title?: unknown;
         created_at?: unknown;
+        trace_id?: unknown;
+        turns?: SessionTurnPayload[] | null;
         input?: { content?: unknown } | null;
         output?: { content?: unknown } | null;
       }>;
@@ -286,23 +317,23 @@ export function useChatSession(activePage = "home") {
 
       const persisted = payload
         .filter((item) => typeof item.id === "string")
-        .map((item, index) => {
-          const prompt = typeof item.input?.content === "string" ? item.input.content : "";
-          const response = typeof item.output?.content === "string" ? item.output.content : "";
+        .map((item) => {
+          const conversationId = item.id as string;
+          // Full transcript when the backend exposes turns; otherwise fall
+          // back to the legacy single latest-turn fields.
+          const turns: SessionTurnPayload[] = Array.isArray(item.turns) && item.turns.length > 0
+            ? item.turns
+            : (item.input || item.output)
+              ? [{ trace_id: item.trace_id, input: item.input, output: item.output }]
+              : [];
           return {
-            id: `persisted-${item.id}`,
-            conversationId: item.id as string,
+            id: `persisted-${conversationId}`,
+            conversationId,
             title: typeof item.title === "string" && item.title.trim() ? item.title : "New session",
             startedAt: typeof item.created_at === "string" ? item.created_at : new Date().toISOString(),
-            exchanges: response ? [{
-              id: index + 1,
-              prompt,
-              traceId: null,
-              ui: { component: "Text", content: response, size: "base" } as UINode,
-              attachments: [] as PromptAttachment[],
-              sources: [] as ChatSource[],
-              calls: [] as ToolCallItem[],
-            }] : [],
+            exchanges: turns
+              .map((turn, turnIndex) => exchangeFromTurn(conversationId, turnIndex, turn))
+              .filter((exchange): exchange is ChatExchange => exchange !== null),
           };
         });
 
@@ -325,11 +356,27 @@ export function useChatSession(activePage = "home") {
           }
         }
 
-        const merged = [
-          ...localWithoutConversation,
-          ...localByConversation.values(),
-          ...persistedByConversation.values(),
-        ];
+        const merged: ChatSession[] = [...localWithoutConversation];
+        for (const [conversationId, local] of localByConversation) {
+          const persistedSession = persistedByConversation.get(conversationId);
+          if (!persistedSession) {
+            merged.push(local);
+            continue;
+          }
+          // The live session wins for freshness (title, pending state), but
+          // the server owns the full transcript: reconcile the two exchange
+          // lists by id so reloaded history survives alongside this session's
+          // turns. Committed local exchanges carry server trace ids, so they
+          // replace their persisted counterparts instead of duplicating them.
+          const byId = new Map(persistedSession.exchanges.map((exchange) => [exchange.id, exchange]));
+          for (const exchange of local.exchanges) byId.set(exchange.id, exchange);
+          merged.push({ ...local, exchanges: [...byId.values()] });
+        }
+        for (const item of persistedByConversation.values()) {
+          if (item.conversationId !== null && !localByConversation.has(item.conversationId)) {
+            merged.push(item);
+          }
+        }
         return merged.sort((left, right) => right.startedAt.localeCompare(left.startedAt));
       });
     };
@@ -350,11 +397,19 @@ export function useChatSession(activePage = "home") {
   };
 
   const upsertSession = (sessionId: string, exchange: ChatExchange, conversationId: string | null) => {
-    setSessions((current) => current.map((item) => item.id === sessionId ? {
-      ...item,
-      conversationId,
-      exchanges: [...item.exchanges, exchange],
-    } : item));
+    setSessions((current) => current.map((item) => {
+      if (item.id !== sessionId) return item;
+      // Reconciliation is idempotent: committing an id that is already in the
+      // session replaces that record instead of duplicating it.
+      const existingIndex = item.exchanges.findIndex((existing) => existing.id === exchange.id);
+      return {
+        ...item,
+        conversationId,
+        exchanges: existingIndex === -1
+          ? [...item.exchanges, exchange]
+          : item.exchanges.map((existing, exchangeIndex) => exchangeIndex === existingIndex ? exchange : existing),
+      };
+    }));
   };
 
   const updateSessionTitle = (conversationId: string, title: string) => {
@@ -377,7 +432,7 @@ export function useChatSession(activePage = "home") {
   const finishVoiceExchange = (content: string, tone: "default" | "danger" = "default") => {
     if (voiceSessionIdRef.current) {
       upsertSession(voiceSessionIdRef.current, {
-        id: voiceIdRef.current,
+        id: `local-${voiceIdRef.current}`,
         prompt: voicePromptRef.current,
         ui: { component: "Text", content, size: "base", tone },
         attachments: [],
@@ -521,8 +576,17 @@ export function useChatSession(activePage = "home") {
     setActiveSessionId(sessionId);
     const calls: ToolCallItem[] = [];
     const appendExchange = (ui: UINode, sources: ChatSource[], traceId: string | null = null, conversationId: string | null = null) => {
+      // Swap the optimistic record for the server's version: the committed
+      // exchange carries the backend's identity (trace id first, then
+      // conversation id) and only falls back to the local id when the server
+      // could not name the turn.
+      const confirmedId = traceId
+        ? `trace-${traceId}`
+        : conversationId
+          ? `conv-${conversationId}`
+          : `local-${id}`;
       upsertSession(sessionId, {
-        id,
+        id: confirmedId,
         prompt: value,
         traceId,
         ui,

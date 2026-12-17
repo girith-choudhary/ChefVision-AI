@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     database_null_pool: bool = False
     meta_base_url: str = "https://api.meta.ai/v1"
     meta_api: str = ""  # META_API from .env — Meta (Llama) API key
-    meta_model: str = "muse-spark-1.3-contributor"
+    meta_model: str = "muse-ember-1.1"
     meta_sam_model: str = "sam-3.1"
     subq_api_key: str = ""
     subq_base_url: str = "https://api.subq.ai/v1"
@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     agents_max_redis_attempts: int = 3
     auth_jwt_secret: str = ""
     auth_jwt_algorithm: str = "HS256"
+    auth_token_ttl_hours: int = 12
     auth_jwt_issuer: str = ""
     auth_jwt_audience: str = ""
     auth_jwks_url: str = ""

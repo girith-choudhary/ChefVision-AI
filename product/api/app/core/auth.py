@@ -15,7 +15,10 @@ from starlette.requests import HTTPConnection
 from app.core.config import settings
 from app.core.context import (
     RequestContext,
+    current_request_context,
+    reset_current_request_headers,
     reset_current_request_context,
+    set_current_request_headers,
     set_current_request_context,
 )
 from app.core.db import get_raw_session
@@ -163,12 +166,36 @@ async def get_request_context(
     authorization: Annotated[str | None, Header()] = None,
     selected_restaurant_id: Annotated[int | None, Header(alias="X-Restaurant-ID")] = None,
 ) -> AsyncIterator[RequestContext]:
+    # Nested/internal calls inherit the ContextVar from the outer request, so
+    # only the outermost request decodes the token and looks up memberships.
+    existing = current_request_context()
+    if existing is not None:
+        if (
+            selected_restaurant_id is not None
+            and selected_restaurant_id not in existing.restaurant_ids
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The authenticated user is not a member of the requested restaurant",
+            )
+        connection.state.request_context = existing
+        yield existing
+        return
+
     context = await _resolve_context(
         connection, authorization, selected_restaurant_id, session
     )
     token = set_current_request_context(context)
+    headers = {}
+    if authorization:
+        headers["Authorization"] = authorization
+    if selected_restaurant_id is not None:
+        headers["X-Restaurant-ID"] = str(selected_restaurant_id)
+    headers_token = set_current_request_headers(headers) if headers else None
     connection.state.request_context = context
     try:
         yield context
     finally:
+        if headers_token is not None:
+            reset_current_request_headers(headers_token)
         reset_current_request_context(token)

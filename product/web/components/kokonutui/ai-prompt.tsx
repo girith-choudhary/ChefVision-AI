@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { useAutoResizeTextarea } from "@/hooks/use-auto-resize-textarea";
+import { iconButton, iconButtonSubtle, iconSize } from "@/lib/icon-styles";
 import { cn } from "@/lib/utils";
 
 export interface PromptCommand {
@@ -613,8 +614,8 @@ function SendButton({
         listening ? "Stop listening" : responding ? "Stop response" : micFallback ? "Voice input" : "Send message"
       }
       className={cn(
-        "relative size-8 shrink-0 rounded-full",
-        "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60",
+        iconButton,
+        "relative",
         "transition-[background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
         // Listening gets the recorder red: the button says "capturing".
         listening
@@ -636,7 +637,7 @@ function SendButton({
           responding || listening ? "opacity-0 blur-[2px]" : "opacity-100 blur-0"
         )}
       >
-        {micFallback ? <Mic className="size-4" /> : <ArrowUp className="size-4" strokeWidth={2.25} />}
+        {micFallback ? <Mic className={iconSize} /> : <ArrowUp className={iconSize} strokeWidth={2.25} />}
       </span>
       <span
         aria-hidden="true"
@@ -1308,39 +1309,32 @@ export default function AI_Prompt({
             <button
               aria-label="Select images"
               className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full",
-                "bg-black/5 text-black/60 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-black/10 hover:text-black",
-                "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60",
-                "dark:bg-white/10 dark:text-white/60 dark:hover:bg-white/15 dark:hover:text-white"
+                iconButtonSubtle
               )}
               onClick={() => galleryInputRef.current?.click()}
               title="Select images"
               type="button"
             >
-              <Image aria-hidden="true" className="size-4" />
+              <Image aria-hidden="true" className={iconSize} />
             </button>
             <button
               aria-label="Take a photo"
               className={cn(
-                "flex size-8 shrink-0 items-center justify-center rounded-full",
-                "bg-black/5 text-black/60 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-black/10 hover:text-black",
-                "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60",
-                "dark:bg-white/10 dark:text-white/60 dark:hover:bg-white/15 dark:hover:text-white"
+                iconButtonSubtle
               )}
                 onClick={() => onCameraClick?.()}
               title="Take a photo"
               type="button"
             >
-              <Camera aria-hidden="true" className="size-4" />
+              <Camera aria-hidden="true" className={iconSize} />
             </button>
             <div className="flex-1" />
             {onMicClick && !listening && !(!listening && !responding && !canSend) && (
               <button
                 aria-label={listening ? "Stop listening" : "Voice input"}
                 className={cn(
-                  "flex size-8 shrink-0 items-center justify-center rounded-full",
-                  "text-black/60 transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] hover:text-black",
-                  "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-blue-500/60",
+                  iconButton,
+                  "text-black/60 hover:text-black",
                   "dark:text-white/60 dark:hover:text-white",
                   listening &&
                     "text-red-600 hover:text-red-600 dark:text-red-400"
@@ -1349,7 +1343,7 @@ export default function AI_Prompt({
                 title={listening ? "Stop listening" : "Voice input"}
                 type="button"
               >
-                <Mic aria-hidden="true" className="size-4" />
+                <Mic aria-hidden="true" className={iconSize} />
               </button>
             )}
             <SendButton

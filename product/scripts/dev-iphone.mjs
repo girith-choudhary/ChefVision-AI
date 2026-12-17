@@ -16,19 +16,28 @@ const localProxyUrl = "http://127.0.0.1:7100";
 const children = new Map();
 let shuttingDown = false;
 
+function signalChildren(signal) {
+  for (const child of children.values()) {
+    if (!child.pid || child.exitCode !== null) continue;
+    try {
+      process.kill(-child.pid, signal);
+    } catch {
+      child.kill(signal);
+    }
+  }
+}
+
 function stopAll(signal = "SIGINT") {
   if (shuttingDown) return;
   shuttingDown = true;
 
-  for (const child of children.values()) {
-    if (child.pid && child.exitCode === null) {
-      try {
-        process.kill(-child.pid, signal);
-      } catch {
-        child.kill(signal);
-      }
-    }
-  }
+  signalChildren(signal);
+
+  const forceExit = setTimeout(() => {
+    signalChildren("SIGKILL");
+    process.exit(process.exitCode ?? 130);
+  }, 3_000);
+  forceExit.unref();
 }
 
 function spawnManaged(command, args, options = {}) {
@@ -96,6 +105,7 @@ async function waitForNgrokUrl(timeoutMs = 30_000) {
   let lastError = new Error("ngrok did not report a public URL");
 
   while (Date.now() < deadline) {
+    if (shuttingDown) throw new Error("Shutting down");
     try {
       const response = await fetch("http://127.0.0.1:4040/api/tunnels");
       if (!response.ok) {
@@ -114,7 +124,13 @@ async function waitForNgrokUrl(timeoutMs = 30_000) {
   throw lastError;
 }
 
-process.on("SIGINT", () => stopAll());
+process.on("SIGINT", () => {
+  if (shuttingDown) {
+    signalChildren("SIGKILL");
+    process.exit(130);
+  }
+  stopAll("SIGINT");
+});
 process.on("SIGTERM", () => stopAll("SIGTERM"));
 process.on("SIGHUP", () => stopAll("SIGHUP"));
 process.on("exit", () => stopAll("SIGTERM"));

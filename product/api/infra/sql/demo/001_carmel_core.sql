@@ -7,14 +7,15 @@ INSERT INTO restaurants (name)
 SELECT 'Carmel'
 WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name = 'Carmel');
 
-INSERT INTO suppliers (name, email, phone)
-SELECT seed.name, seed.email, seed.phone
+INSERT INTO suppliers (restaurant_id, name, email, phone, active)
+SELECT r.id, seed.name, seed.email, seed.phone, true
 FROM (VALUES
     ('Golden Gate Dry Goods', 'orders@goldengatedry.example', '(415) 555-0110'),
     ('Bellagio Cheese Company', 'sales@bellagiocheese.example', '(415) 555-0120'),
     ('Sunset Valley Produce', 'fresh@sunsetvalley.example', '(831) 555-0130'),
     ('Bay City Proteins', 'orders@baycityproteins.example', '(415) 555-0140')
 ) AS seed(name, email, phone)
+JOIN restaurants r ON r.name = 'Carmel'
 WHERE NOT EXISTS (SELECT 1 FROM suppliers existing WHERE existing.name = seed.name);
 
 INSERT INTO supplier_contracts (
@@ -42,8 +43,8 @@ WHERE NOT EXISTS (
       AND existing.name = seed.contract_name
 );
 
-INSERT INTO items (name, category, base_unit, description)
-SELECT seed.name, seed.category, seed.base_unit, seed.description
+INSERT INTO items (name, category, base_unit, description, active)
+SELECT seed.name, seed.category, seed.base_unit, seed.description, true
 FROM (VALUES
     ('00 Pizza Flour', 'Dry Goods', 'kg', 'Fine-milled flour for Neapolitan-style pizza dough.'),
     ('Semolina Flour', 'Dry Goods', 'kg', 'Coarse flour for dusting and fresh pasta.'),
@@ -83,7 +84,7 @@ FROM (VALUES
     ('Prosciutto', 'Meat', 'kg', 'Finished pizza and antipasti protein.'),
     ('Anchovies', 'Meat', 'ea', 'Salted pizza topping.')
 ) AS seed(name, category, base_unit, description)
-ON CONFLICT (name) DO NOTHING;
+WHERE NOT EXISTS (SELECT 1 FROM items existing WHERE existing.name = seed.name);
 
 INSERT INTO item_stock (
     restaurant_id, item_id, quantity, par_quantity, par_unit, location,
@@ -140,16 +141,20 @@ FROM (VALUES
 ) AS seed(item_name, quantity, par_quantity, par_unit, location, conversion, desired_level, opening_quantity, yield_factor)
 JOIN restaurants r ON r.name = 'Carmel'
 JOIN items item ON item.name = seed.item_name
-ON CONFLICT (restaurant_id, item_id) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM item_stock existing
+    WHERE existing.restaurant_id = r.id AND existing.item_id = item.id
+);
 
 INSERT INTO supplier_contract_items (
-    supplier_contract_id, item_id, agreed_unit_cost, vendor_sku, vendor_name
+    supplier_contract_id, item_id, agreed_unit_cost, vendor_sku, vendor_name, currency
 )
 SELECT contract.id,
        item.id,
        seed.agreed_unit_cost,
        seed.vendor_sku,
-       seed.vendor_name
+       seed.vendor_name,
+       'USD'
 FROM (VALUES
     ('00 Pizza Flour', 'Golden Gate Dry Goods', 1.18, 'GG-FLR00', 'Artisan 00 Flour'),
     ('Semolina Flour', 'Golden Gate Dry Goods', 1.35, 'GG-SEM', 'Golden Semolina'),
@@ -194,7 +199,10 @@ JOIN suppliers supplier ON supplier.name = seed.supplier_name
 JOIN supplier_contracts contract
   ON contract.supplier_id = supplier.id
  AND contract.restaurant_id = (SELECT id FROM restaurants WHERE name = 'Carmel')
-ON CONFLICT (supplier_contract_id, item_id) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM supplier_contract_items existing
+    WHERE existing.supplier_contract_id = contract.id AND existing.item_id = item.id
+);
 
 INSERT INTO employees (
     restaurant_id, employee_number, name, email, phone, role, pay_type,
@@ -223,6 +231,9 @@ FROM (VALUES
     ('E009', 'Jordan Ellis', 'jordan@carmel.example', '(831) 555-0109', 'Dishwasher / Prep', 'hourly', 18.00, DATE '2025-04-01')
 ) AS seed(employee_number, name, email, phone, role, pay_type, pay_rate, hire_date)
 JOIN restaurants r ON r.name = 'Carmel'
-ON CONFLICT (restaurant_id, employee_number) DO NOTHING;
+WHERE NOT EXISTS (
+    SELECT 1 FROM employees existing
+    WHERE existing.restaurant_id = r.id AND existing.employee_number = seed.employee_number
+);
 
 COMMIT;

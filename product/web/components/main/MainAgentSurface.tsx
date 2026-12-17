@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { Activity, ArrowLeft, RefreshCw, Sparkles } from "lucide-react";
 
 import type { PromptAttachment } from "@/components/kokonutui/ai-prompt";
@@ -20,6 +21,7 @@ type PendingPrompt = {
 
 type MainAgentSurfaceProps = {
   activeSession?: ChatSession;
+  scrollRef?: RefObject<HTMLElement | null>;
   thinking: boolean;
   pendingPrompt: PendingPrompt | null;
   pendingText: string;
@@ -35,7 +37,7 @@ type MainAgentSurfaceProps = {
 };
 
 type TraceTarget = {
-  exchangeId: number;
+  exchangeId: string;
   prompt: string;
   traceId: string | null;
 };
@@ -228,6 +230,7 @@ function InteractionTrace({
 }
 export default function MainAgentSurface({
   activeSession,
+  scrollRef,
   thinking,
   pendingPrompt,
   pendingText,
@@ -238,6 +241,38 @@ export default function MainAgentSurface({
 }: MainAgentSurfaceProps) {
   const [traceTarget, setTraceTarget] = useState<TraceTarget | null>(null);
   const isWorking = thinking && Boolean(pendingPrompt);
+  const stickToBottomRef = useRef(true);
+
+  useEffect(() => {
+    const scroller = scrollRef?.current;
+    if (!scroller) return;
+    const handleScroll = () => {
+      const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      stickToBottomRef.current = distance < 64;
+    };
+    handleScroll();
+    scroller.addEventListener("scroll", handleScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", handleScroll);
+  }, [scrollRef]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef?.current;
+    if (!scroller) return;
+    // A new outgoing message should always bring the feed back to the bottom,
+    // even if the user had scrolled up to read earlier exchanges.
+    if (pendingPrompt) stickToBottomRef.current = true;
+    if (!stickToBottomRef.current) return;
+    scroller.scrollTop = scroller.scrollHeight;
+  }, [
+    activeSession?.id,
+    activeSession?.exchanges.length,
+    pendingPrompt,
+    pendingText,
+    pendingCalls.length,
+    pendingSteps.length,
+    pendingVisual,
+    scrollRef,
+  ]);
 
   if (!isWorking && !activeSession) {
     return (
@@ -265,57 +300,59 @@ export default function MainAgentSurface({
   }
 
   return (
-    <div className="text-scale-110 mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 pt-6 sm:px-6 lg:px-8">
-      {isWorking && pendingPrompt ? (
-        <>
-          <RequestHeader
-            attachments={pendingPrompt.attachments}
-            onTrace={() => setTraceTarget({
-              exchangeId: activeSession?.exchanges.at(-1)?.id ?? -1,
-              prompt: pendingPrompt.prompt,
-              traceId: null,
-            })}
-            prompt={pendingPrompt.prompt}
-          />
-          {pendingCalls.length > 0 && !pendingText && !pendingVisual ? (
-            <ChatToolCalls calls={pendingCalls} thinking />
-          ) : null}
-          {pendingText ? (
-            <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-white/10">
-              <div className="text-app font-normal text-black dark:text-white">
-                <MarkdownText content={pendingText} />
-              </div>
-              {pendingVisual ? (
-                <div className="mt-4 h-32 overflow-hidden rounded-xl bg-gradient-to-r from-slate-50 via-slate-100 to-slate-50" />
-              ) : null}
-            </div>
-          ) : pendingVisual ? null : <ChatLoading steps={pendingSteps} />}
-        </>
-      ) : null}
-
-      {activeSession?.exchanges.map((exchange) => (
-        <div className="flex flex-col gap-5" key={`${activeSession?.id}-${exchange.id}`}>
-          <RequestHeader
-            attachments={exchange.attachments}
-            onTrace={() => setTraceTarget({
-              exchangeId: exchange.id,
-              prompt: exchange.prompt,
-              traceId: exchange.traceId ?? null,
-            })}
-            prompt={exchange.prompt}
-          />
-          {exchange.calls.length > 0 ? (
-            <ChatToolCalls calls={exchange.calls} thinking={false} />
-          ) : null}
-          <div className="max-w-full">
-            <RenderNode
-              node={exchange.ui}
-              onAction={(_, label) => onAction(label)}
+    <div className="text-scale-110 mx-auto flex w-full max-w-5xl flex-col px-4 pt-6 sm:px-6 lg:px-8">
+      <div className="flex flex-col gap-5">
+        {activeSession?.exchanges.map((exchange) => (
+          <div className="flex flex-col gap-5" key={`${activeSession?.id}-${exchange.id}`}>
+            <RequestHeader
+              attachments={exchange.attachments}
+              onTrace={() => setTraceTarget({
+                exchangeId: exchange.id,
+                prompt: exchange.prompt,
+                traceId: exchange.traceId ?? null,
+              })}
+              prompt={exchange.prompt}
             />
+            {exchange.calls.length > 0 ? (
+              <ChatToolCalls calls={exchange.calls} thinking={false} />
+            ) : null}
+            <div className="max-w-full">
+              <RenderNode
+                node={exchange.ui}
+                onAction={(_, label) => onAction(label)}
+              />
+            </div>
+            <SourceStrip sources={exchange.sources} />
           </div>
-          <SourceStrip sources={exchange.sources} />
-        </div>
-      ))}
+        ))}
+
+        {isWorking && pendingPrompt ? (
+          <>
+            <RequestHeader
+              attachments={pendingPrompt.attachments}
+              onTrace={() => setTraceTarget({
+                exchangeId: activeSession?.exchanges.at(-1)?.id ?? "",
+                prompt: pendingPrompt.prompt,
+                traceId: null,
+              })}
+              prompt={pendingPrompt.prompt}
+            />
+            {pendingCalls.length > 0 && !pendingText && !pendingVisual ? (
+              <ChatToolCalls calls={pendingCalls} thinking />
+            ) : null}
+            {pendingText ? (
+              <div className="rounded-2xl bg-white p-4 ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-white/10">
+                <div className="text-app font-normal text-black dark:text-white">
+                  <MarkdownText content={pendingText} />
+                </div>
+                {pendingVisual ? (
+                  <div className="mt-4 h-32 overflow-hidden rounded-xl bg-gradient-to-r from-slate-50 via-slate-100 to-slate-50" />
+                ) : null}
+              </div>
+            ) : pendingVisual ? null : <ChatLoading steps={pendingSteps} />}
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

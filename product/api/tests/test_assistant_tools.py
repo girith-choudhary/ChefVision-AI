@@ -25,7 +25,7 @@ def test_stream_route_ignores_page_scope(monkeypatch):
     captured = {}
 
     async def stream_chat(
-        message, session=None, provider=None, app=None, page_id=None, conversation_id=None
+        message, session=None, provider=None, app=None, page_id=None, conversation_id=None, headers=None
     ):
         captured["message"] = message
         yield 'data: {"done":true}\n\ndata: [DONE]\n\n'
@@ -45,7 +45,7 @@ def test_stream_route_defaults_page_id_to_all(monkeypatch):
     captured = {}
 
     async def stream_chat(
-        message, session=None, provider=None, app=None, page_id=None, conversation_id=None
+        message, session=None, provider=None, app=None, page_id=None, conversation_id=None, headers=None
     ):
         captured["message"] = message
         yield 'data: {"done":true}\n\ndata: [DONE]\n\n'

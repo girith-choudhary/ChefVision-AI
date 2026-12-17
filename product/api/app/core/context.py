@@ -37,6 +37,10 @@ _REQUEST_CONTEXT: ContextVar[RequestContext | None] = ContextVar(
     "chefvision_request_context", default=None
 )
 
+_REQUEST_HEADERS: ContextVar[dict[str, str] | None] = ContextVar(
+    "chefvision_request_headers", default=None
+)
+
 
 def current_request_context() -> RequestContext | None:
     return _REQUEST_CONTEXT.get()
@@ -59,3 +63,17 @@ def set_current_request_context(context: RequestContext) -> Token[RequestContext
 
 def reset_current_request_context(token: Token[RequestContext | None]) -> None:
     _REQUEST_CONTEXT.reset(token)
+
+
+def current_request_headers() -> dict[str, str] | None:
+    """Auth headers captured when the request context was first resolved."""
+
+    return _REQUEST_HEADERS.get()
+
+
+def set_current_request_headers(headers: dict[str, str]) -> Token[dict[str, str] | None]:
+    return _REQUEST_HEADERS.set(headers)
+
+
+def reset_current_request_headers(token: Token[dict[str, str] | None]) -> None:
+    _REQUEST_HEADERS.reset(token)

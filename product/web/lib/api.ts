@@ -1,5 +1,7 @@
 "use client";
 
+import { readToken, UNAUTHORIZED_EVENT } from "@/lib/auth";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type ApiConnection = "http" | "websocket";
@@ -21,7 +23,17 @@ export function apiUrl(path: string, options: ApiUrlOptions = {}): string {
 }
 
 export async function apiRequest(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(apiUrl(path), init);
+  const token = readToken();
+  const headers = new Headers(init?.headers);
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(apiUrl(path), { ...init, headers });
+  if (response.status === 401 && token && typeof window !== "undefined") {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+  }
+  return response;
 }
 
 export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {

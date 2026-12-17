@@ -1,4 +1,6 @@
 import type { Metadata, Viewport } from "next";
+import { AuthGate } from "@/components/auth/auth-gate";
+import { AuthProvider } from "@/components/auth/auth-provider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -68,7 +70,11 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-    <body className="font-sans antialiased">{children}</body>
+    <body className="font-sans antialiased">
+      <AuthProvider>
+        <AuthGate>{children}</AuthGate>
+      </AuthProvider>
+    </body>
     </html>
   );
 }
