@@ -1,0 +1,61 @@
+"""Request-scoped identity and tenant context.
+
+The context is intentionally immutable and stored in a ContextVar. A process-wide
+mutable value would leak between concurrent requests handled by the same worker.
+"""
+
+from __future__ import annotations
+
+from contextvars import ContextVar, Token
+from dataclasses import dataclass
+
+from fastapi import HTTPException, status
+
+
+@dataclass(frozen=True, slots=True)
+class RequestContext:
+    user_id: int
+    external_user_id: str
+    tenant_id: int
+    restaurant_id: int
+    restaurant_ids: frozenset[int]
+    roles: frozenset[str]
+    request_id: str
+
+    def has_role(self, *roles: str) -> bool:
+        return bool(self.roles.intersection(roles))
+
+    def require_role(self, *roles: str) -> None:
+        if not self.has_role(*roles):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The authenticated user does not have the required role",
+            )
+
+
+_REQUEST_CONTEXT: ContextVar[RequestContext | None] = ContextVar(
+    "chefvision_request_context", default=None
+)
+
+
+def current_request_context() -> RequestContext | None:
+    return _REQUEST_CONTEXT.get()
+
+
+def require_current_request_context() -> RequestContext:
+    context = current_request_context()
+    if context is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication and restaurant context are required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return context
+
+
+def set_current_request_context(context: RequestContext) -> Token[RequestContext | None]:
+    return _REQUEST_CONTEXT.set(context)
+
+
+def reset_current_request_context(token: Token[RequestContext | None]) -> None:
+    _REQUEST_CONTEXT.reset(token)

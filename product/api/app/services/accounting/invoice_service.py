@@ -77,7 +77,9 @@ async def _item_by_name(session: AsyncSession, name: str) -> Item | None:
     return await session.scalar(select(Item).where(func.lower(Item.name) == name.lower()))
 
 
-async def upload_invoice(session: AsyncSession, payload, upload, source_channel: str) -> dict:
+async def upload_invoice(
+    session: AsyncSession, payload, upload, source_channel: str, *, restaurant_id: int
+) -> dict:
     extracted = {}
     filename = "invoice.txt"
     content_type = getattr(upload, "content_type", "text/plain")
@@ -110,9 +112,9 @@ async def upload_invoice(session: AsyncSession, payload, upload, source_channel:
                 payload.lines.append(InvoiceLineCreate(purchase_order_item_id=None, **line))
         else:
             extracted["extraction_complete"] = False
-    result = await create_invoice(session, payload)
+    result = await create_invoice(session, payload, restaurant_id=restaurant_id)
     document = UploadedDocument(
-        restaurant_id=payload.restaurant_id,
+        restaurant_id=restaurant_id,
         target_table="invoices",
         target_id=result["invoice"]["id"],
         source_channel=source_channel,
@@ -132,9 +134,11 @@ async def upload_invoice(session: AsyncSession, payload, upload, source_channel:
     return result
 
 
-async def create_invoice(session: AsyncSession, payload) -> dict:
-    await get_supplier(session, payload.supplier_id)
-    if await session.get(Restaurant, payload.restaurant_id) is None:
+async def create_invoice(
+    session: AsyncSession, payload, *, restaurant_id: int
+) -> dict:
+    await get_supplier(session, payload.supplier_id, restaurant_id)
+    if await session.get(Restaurant, restaurant_id) is None:
         raise HTTPException(404, "Restaurant not found")
     if not payload.lines:
         raise HTTPException(422, "An invoice needs at least one line")
@@ -152,7 +156,7 @@ async def create_invoice(session: AsyncSession, payload) -> dict:
 
     subtotal = sum((line.unit_cost * line.quantity for line in payload.lines), Decimal("0"))
     invoice = Invoice(
-        restaurant_id=payload.restaurant_id,
+        restaurant_id=restaurant_id,
         supplier_id=payload.supplier_id,
         purchase_order_id=payload.purchase_order_id,
         invoice_number=payload.invoice_number,
@@ -185,7 +189,7 @@ async def create_invoice(session: AsyncSession, payload) -> dict:
         )
         session.add(invoice_item)
         session.add(ItemCost(
-            restaurant_id=payload.restaurant_id,
+            restaurant_id=restaurant_id,
             item_id=line.item_id,
             supplier_id=payload.supplier_id,
             invoice_item_id=invoice_item.id,
@@ -195,16 +199,16 @@ async def create_invoice(session: AsyncSession, payload) -> dict:
         if po_item:
             po_item.quantity_invoiced += line.quantity
         stock = await session.scalar(select(ItemStock).where(
-            ItemStock.restaurant_id == payload.restaurant_id,
+            ItemStock.restaurant_id == restaurant_id,
             ItemStock.item_id == line.item_id,
         ))
         if stock is None:
-            stock = ItemStock(restaurant_id=payload.restaurant_id, item_id=line.item_id, quantity=0, par_quantity=0)
+            stock = ItemStock(restaurant_id=restaurant_id, item_id=line.item_id, quantity=0, par_quantity=0)
             session.add(stock)
             await session.flush()
         stock.quantity += line.quantity
         session.add(ItemTransaction(
-            restaurant_id=payload.restaurant_id,
+            restaurant_id=restaurant_id,
             item_id=line.item_id,
             transaction_type="purchase",
             quantity_delta=line.quantity,
@@ -230,8 +234,13 @@ async def list_invoices(session: AsyncSession, restaurant_id: int, supplier_id: 
     return result
 
 
-async def get_invoice_detail(session: AsyncSession, invoice_id: int) -> dict:
-    invoice = await session.get(Invoice, invoice_id)
+async def get_invoice_detail(
+    session: AsyncSession, invoice_id: int, restaurant_id: int | None = None
+) -> dict:
+    query = select(Invoice).where(Invoice.id == invoice_id)
+    if restaurant_id is not None:
+        query = query.where(Invoice.restaurant_id == restaurant_id)
+    invoice = await session.scalar(query)
     if invoice is None:
         raise HTTPException(404, "Invoice not found")
     supplier = await session.get(Supplier, invoice.supplier_id)
@@ -292,7 +301,7 @@ async def _paid_amount(session: AsyncSession, invoice) -> Decimal:
 
 
 async def supplier_invoice_history(session: AsyncSession, restaurant_id: int, supplier_id: int) -> dict:
-    supplier = await get_supplier(session, supplier_id)
+    supplier = await get_supplier(session, supplier_id, restaurant_id)
     invoices = await list_invoices(session, restaurant_id, supplier_id)
     return {
         "supplier": scalar_dict(supplier),
@@ -302,7 +311,9 @@ async def supplier_invoice_history(session: AsyncSession, restaurant_id: int, su
     }
 
 
-async def price_comparison(session: AsyncSession, item_id: int | None = None) -> list[dict]:
+async def price_comparison(
+    session: AsyncSession, item_id: int | None = None, *, restaurant_id: int
+) -> list[dict]:
     query = (
         select(
             ItemCost.item_id,
@@ -317,6 +328,7 @@ async def price_comparison(session: AsyncSession, item_id: int | None = None) ->
         .join(Item, Item.id == ItemCost.item_id)
         .join(Supplier, Supplier.id == ItemCost.supplier_id)
         .group_by(ItemCost.item_id, Item.name, ItemCost.supplier_id, Supplier.name)
+        .where(ItemCost.restaurant_id == restaurant_id)
         .order_by(Item.name, func.avg(ItemCost.unit_cost))
     )
     if item_id:
@@ -324,9 +336,20 @@ async def price_comparison(session: AsyncSession, item_id: int | None = None) ->
     return [row_dict(row) for row in await session.execute(query)]
 
 
-async def unexpected_price_increases(session: AsyncSession, threshold_pct: Decimal = Decimal("10")) -> list[dict]:
+async def unexpected_price_increases(
+    session: AsyncSession,
+    threshold_pct: Decimal = Decimal("10"),
+    *,
+    restaurant_id: int,
+) -> list[dict]:
     by_item: dict[int, list[ItemCost]] = defaultdict(list)
-    costs = (await session.scalars(select(ItemCost).order_by(ItemCost.effective_at))).all()
+    costs = (
+        await session.scalars(
+            select(ItemCost)
+            .where(ItemCost.restaurant_id == restaurant_id)
+            .order_by(ItemCost.effective_at)
+        )
+    ).all()
     for cost in costs:
         by_item[cost.item_id].append(cost)
     alerts = []
@@ -351,13 +374,18 @@ async def unexpected_price_increases(session: AsyncSession, threshold_pct: Decim
     return sorted(alerts, key=lambda alert: alert["increase_pct"], reverse=True)
 
 
-async def item_price_history(session: AsyncSession, item_id: int) -> list[dict]:
+async def item_price_history(
+    session: AsyncSession, item_id: int, *, restaurant_id: int
+) -> list[dict]:
     if await session.get(Item, item_id) is None:
         raise HTTPException(404, "Item not found")
     query = (
         select(ItemCost, Supplier.name.label("supplier_name"))
         .join(Supplier, Supplier.id == ItemCost.supplier_id, isouter=True)
-        .where(ItemCost.item_id == item_id)
+        .where(
+            ItemCost.item_id == item_id,
+            ItemCost.restaurant_id == restaurant_id,
+        )
         .order_by(ItemCost.effective_at.desc())
     )
     rows = await session.execute(query)
@@ -369,8 +397,10 @@ async def item_price_history(session: AsyncSession, item_id: int) -> list[dict]:
     return history
 
 
-async def export_invoice(session: AsyncSession, invoice_id: int, payload) -> dict:
-    invoice = await get_invoice_detail(session, invoice_id)
+async def export_invoice(
+    session: AsyncSession, invoice_id: int, payload, *, restaurant_id: int
+) -> dict:
+    invoice = await get_invoice_detail(session, invoice_id, restaurant_id)
     integration = AccountingExport(
         invoice_id=invoice_id,
         target=payload.target,
@@ -385,8 +415,19 @@ async def export_invoice(session: AsyncSession, invoice_id: int, payload) -> dic
     return {"integration": scalar_dict(integration), "invoice": invoice}
 
 
-async def list_integrations(session: AsyncSession, invoice_id: int | None = None) -> list[dict]:
-    query = select(AccountingExport).order_by(AccountingExport.created_at.desc())
+async def list_integrations(
+    session: AsyncSession, invoice_id: int | None = None, *, restaurant_id: int
+) -> list[dict]:
+    query = (
+        select(AccountingExport)
+        .outerjoin(Invoice, Invoice.id == AccountingExport.invoice_id)
+        .outerjoin(PurchaseOrder, PurchaseOrder.id == AccountingExport.purchase_order_id)
+        .where(
+            (Invoice.restaurant_id == restaurant_id)
+            | (PurchaseOrder.restaurant_id == restaurant_id)
+        )
+        .order_by(AccountingExport.created_at.desc())
+    )
     if invoice_id:
         query = query.where(AccountingExport.invoice_id == invoice_id)
     return [scalar_dict(row) for row in (await session.scalars(query)).all()]

@@ -12,6 +12,6 @@ def test_health():
 
 
 def test_inventory_items_endpoint_exists():
-    # Without a reachable database the route answers 500 — it must exist.
+    # Tenant routes must fail closed without authentication or restaurant scope.
     response = client.get("/inventory/stock-items")
-    assert response.status_code in (200, 500)
+    assert response.status_code == 401

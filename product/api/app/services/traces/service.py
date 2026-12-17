@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.context import current_request_context
 from app.services.traces.models import AIConversation, AIMessage, AISpan, AITrace
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,9 @@ async def start_chat_turn(
     try:
         conversation = await session.get(AIConversation, conversation_id) if conversation_id else None
         if conversation is None:
+            context = current_request_context()
             conversation = AIConversation(
+                restaurant_id=context.restaurant_id if context else None,
                 channel=channel,
                 title=message[:160] or None,
                 metadata_=metadata or {},

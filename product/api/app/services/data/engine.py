@@ -29,18 +29,20 @@ async def _require_recipe(session: AsyncSession, restaurant_id: int, recipe_id: 
         raise HTTPException(422, "Recipe not found for restaurant")
 
 
-async def import_sales(session: AsyncSession, payload: SalesIn, *, kind: str) -> dict:
+async def import_sales(
+    session: AsyncSession, payload: SalesIn, *, kind: str, restaurant_id: int
+) -> dict:
     """Import a POS receipt or PMIX record and create inventory sale usage."""
     if not payload.lines:
         raise HTTPException(422, "At least one sales line is required")
     recipes = {line.recipe_id for line in payload.lines}
     for recipe_id in recipes:
-        await _require_recipe(session, payload.restaurant_id, recipe_id)
+        await _require_recipe(session, restaurant_id, recipe_id)
     for line in payload.lines:
         if line.net_price != line.gross_price - line.discount:
             raise HTTPException(422, "Line net_price must equal gross_price minus discount")
 
-    receipt_values = payload.model_dump(exclude={"lines"})
+    receipt_values = {**payload.model_dump(exclude={"lines"}), "restaurant_id": restaurant_id}
     result = await session.execute(
         text(
             "INSERT INTO customer_receipts (restaurant_id, receipt_number, business_date, channel, closed_at) "
@@ -84,7 +86,7 @@ async def import_sales(session: AsyncSession, payload: SalesIn, *, kind: str) ->
                 "FROM recipe_items WHERE recipe_id = :recipe_id"
             ),
             {
-                "restaurant_id": payload.restaurant_id,
+                "restaurant_id": restaurant_id,
                 "reason": f"{kind} import",
                 "receipt_item_id": receipt_item_id,
                 "recipe_id": line.recipe_id,
@@ -126,7 +128,9 @@ async def import_labor(session: AsyncSession, payload: LaborEventIn) -> dict:
     return {"import_type": "labor", "timesheet_id": result.scalar_one(), "duplicate": False}
 
 
-async def create_vendor_order(session: AsyncSession, payload: OrderIn) -> dict:
+async def create_vendor_order(
+    session: AsyncSession, payload: OrderIn, *, restaurant_id: int
+) -> dict:
     """Create a vendor order and lines from a normalized integration payload."""
     if not payload.lines:
         raise HTTPException(422, "At least one order line is required")
@@ -140,7 +144,7 @@ async def create_vendor_order(session: AsyncSession, payload: OrderIn) -> dict:
             {
                 "contract_id": payload.supplier_contract_id,
                 "supplier_id": payload.supplier_id,
-                "restaurant_id": payload.restaurant_id,
+                "restaurant_id": restaurant_id,
             },
         )
         if contract.scalar_one_or_none() is None:
@@ -163,7 +167,7 @@ async def create_vendor_order(session: AsyncSession, payload: OrderIn) -> dict:
             "VALUES (:restaurant_id, :supplier_id, :supplier_contract_id, :order_number, :status, "
             ":order_date, :expected_date, :notes) RETURNING id"
         ),
-        payload.model_dump(exclude={"lines"}),
+        {**payload.model_dump(exclude={"lines"}), "restaurant_id": restaurant_id},
     )
     order_id = order_result.scalar_one()
     for line in payload.lines:

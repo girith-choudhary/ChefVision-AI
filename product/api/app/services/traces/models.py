@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import ARRAY, DateTime, ForeignKey, Integer, Numeric, String, Text, Uuid, func
+from sqlalchemy import ARRAY, BigInteger, DateTime, ForeignKey, Integer, Numeric, String, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,6 +12,8 @@ class AIConversation(Base):
     __tablename__ = "ai_conversations"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    restaurant_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
+    employee_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("employees.id"))
     channel: Mapped[str] = mapped_column(String(40), default="chat")
     title: Mapped[str | None] = mapped_column(Text)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)

@@ -15,7 +15,6 @@ class SalesLineIn(BaseModel):
 
 
 class SalesIn(BaseModel):
-    restaurant_id: int
     receipt_number: str = Field(min_length=1, max_length=80)
     business_date: date
     channel: str = Field(min_length=1, max_length=40)
@@ -39,7 +38,6 @@ class OrderLineIn(BaseModel):
 
 
 class OrderIn(BaseModel):
-    restaurant_id: int
     supplier_id: int
     supplier_contract_id: int | None = None
     order_number: str = Field(min_length=1, max_length=60)

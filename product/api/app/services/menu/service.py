@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +16,20 @@ from app.services.menu.schemas import (
     RecipeCreate,
     RecipeIngredientCreate,
 )
+
+
+async def _require_recipe(
+    session: AsyncSession, recipe_id: int, restaurant_id: int
+) -> None:
+    exists = await session.scalar(
+        text(
+            "SELECT 1 FROM recipes WHERE id = :recipe_id "
+            "AND restaurant_id = :restaurant_id"
+        ),
+        {"recipe_id": recipe_id, "restaurant_id": restaurant_id},
+    )
+    if exists is None:
+        raise HTTPException(404, "Recipe not found")
 
 
 MENU_ITEMS_FUNCTIONS = [
@@ -142,14 +157,14 @@ async def get_recipes(
     return rows
 
 
-async def create_recipe(session: AsyncSession, payload: RecipeCreate) -> dict[str, Any]:
+async def create_recipe(session: AsyncSession, payload: RecipeCreate, *, restaurant_id: int) -> dict[str, Any]:
     result = await session.execute(
         text(
             "INSERT INTO recipes (restaurant_id, name, category, price, active) "
             "VALUES (:restaurant_id, :name, :category, :price, :active) "
             "RETURNING id, restaurant_id, name, category, price, active, created_at, updated_at"
         ),
-        payload.model_dump(),
+        {**payload.model_dump(), "restaurant_id": restaurant_id},
     )
     await session.commit()
     row = _row(result)
@@ -159,8 +174,13 @@ async def create_recipe(session: AsyncSession, payload: RecipeCreate) -> dict[st
 
 
 async def add_recipe_ingredient(
-    session: AsyncSession, recipe_id: int, payload: RecipeIngredientCreate
+    session: AsyncSession,
+    recipe_id: int,
+    payload: RecipeIngredientCreate,
+    *,
+    restaurant_id: int,
 ) -> dict[str, Any]:
+    await _require_recipe(session, recipe_id, restaurant_id)
     result = await session.execute(
         text(
             "INSERT INTO recipe_items (recipe_id, item_id, quantity) "
@@ -177,23 +197,33 @@ async def add_recipe_ingredient(
     return row
 
 
-async def get_recipe_ingredients(session: AsyncSession, recipe_id: int) -> list[dict[str, Any]]:
+async def get_recipe_ingredients(
+    session: AsyncSession, recipe_id: int, restaurant_id: int
+) -> list[dict[str, Any]]:
     result = await session.execute(
         text(
             "SELECT ri.id, ri.item_id, i.name AS ingredient_name, i.base_unit, ri.quantity, ri.updated_at "
-            "FROM recipe_items ri JOIN items i ON i.id = ri.item_id "
-            "WHERE ri.recipe_id = :recipe_id ORDER BY i.name"
+            "FROM recipe_items ri "
+            "JOIN items i ON i.id = ri.item_id "
+            "JOIN recipes r ON r.id = ri.recipe_id "
+            "WHERE ri.recipe_id = :recipe_id AND r.restaurant_id = :restaurant_id "
+            "ORDER BY i.name"
         ),
-        {"recipe_id": recipe_id},
+        {"recipe_id": recipe_id, "restaurant_id": restaurant_id},
     )
     return _rows(result)
 
 
-async def get_recipe_cost_details(session: AsyncSession, recipe_id: int) -> dict[str, Any]:
+async def get_recipe_cost_details(
+    session: AsyncSession, recipe_id: int, restaurant_id: int
+) -> dict[str, Any]:
     recipe = _row(
         await session.execute(
-            text("SELECT id, restaurant_id, name, category, price, active FROM recipes WHERE id = :id"),
-            {"id": recipe_id},
+            text(
+                "SELECT id, restaurant_id, name, category, price, active "
+                "FROM recipes WHERE id = :id AND restaurant_id = :restaurant_id"
+            ),
+            {"id": recipe_id, "restaurant_id": restaurant_id},
         )
     )
     if not recipe:
@@ -236,7 +266,9 @@ async def get_recipe_costs(session: AsyncSession, restaurant_id: int) -> list[di
     recipes = await get_recipes(session, restaurant_id=restaurant_id, active_only=False)
     output = []
     for recipe in recipes:
-        details = await get_recipe_cost_details(session, int(recipe["id"]))
+        details = await get_recipe_cost_details(
+            session, int(recipe["id"]), restaurant_id
+        )
         output.append(
             {
                 "recipe_id": recipe["id"],
@@ -589,8 +621,14 @@ async def get_price_impact(session: AsyncSession, request: PriceImpactRequest) -
     return {"item_id": request.item_id, "current_unit_cost": current_cost, "new_unit_cost": new_cost, "recipes": results}
 
 
-async def get_recipe_pricing(session: AsyncSession, recipe_id: int, target_food_cost_percent: float = 30.0, suggested_price: float | None = None) -> dict[str, Any]:
-    details = await get_recipe_cost_details(session, recipe_id)
+async def get_recipe_pricing(
+    session: AsyncSession,
+    recipe_id: int,
+    restaurant_id: int,
+    target_food_cost_percent: float = 30.0,
+    suggested_price: float | None = None,
+) -> dict[str, Any]:
+    details = await get_recipe_cost_details(session, recipe_id, restaurant_id)
     if not details:
         return {}
     cost = float(details["cost_per_portion"])
@@ -635,13 +673,23 @@ async def get_ingredient_matches(session: AsyncSession, query: str) -> list[dict
     return matches
 
 
-async def get_recipe_media(session: AsyncSession, recipe_id: int) -> dict[str, Any]:
-    exists = await session.scalar(text("SELECT true FROM recipes WHERE id = :id"), {"id": recipe_id})
+async def get_recipe_media(
+    session: AsyncSession, recipe_id: int, restaurant_id: int
+) -> dict[str, Any]:
+    exists = await session.scalar(
+        text(
+            "SELECT true FROM recipes WHERE id = :id "
+            "AND restaurant_id = :restaurant_id"
+        ),
+        {"id": recipe_id, "restaurant_id": restaurant_id},
+    )
     return {"recipe_id": recipe_id, "photo_url": None, "instructional_video_url": None, "available": bool(exists), "storage_supported": False}
 
 
-async def get_recipe_card(session: AsyncSession, recipe_id: int) -> dict[str, Any]:
-    details = await get_recipe_cost_details(session, recipe_id)
+async def get_recipe_card(
+    session: AsyncSession, recipe_id: int, restaurant_id: int
+) -> dict[str, Any]:
+    details = await get_recipe_cost_details(session, recipe_id, restaurant_id)
     if not details:
         return {}
     return {
@@ -651,12 +699,14 @@ async def get_recipe_card(session: AsyncSession, recipe_id: int) -> dict[str, An
         "ingredients": details["ingredients"],
         "portions": details["portions"],
         "prep_steps": [],
-        "media": await get_recipe_media(session, recipe_id),
+        "media": await get_recipe_media(session, recipe_id, restaurant_id),
     }
 
 
-async def get_recipe_labels(session: AsyncSession, recipe_id: int, label_type: str) -> dict[str, Any]:
-    details = await get_recipe_cost_details(session, recipe_id)
+async def get_recipe_labels(
+    session: AsyncSession, recipe_id: int, label_type: str, restaurant_id: int
+) -> dict[str, Any]:
+    details = await get_recipe_cost_details(session, recipe_id, restaurant_id)
     if not details:
         return {}
     return {
@@ -668,8 +718,10 @@ async def get_recipe_labels(session: AsyncSession, recipe_id: int, label_type: s
     }
 
 
-async def get_recipe_allergens(session: AsyncSession, recipe_id: int) -> dict[str, Any]:
-    details = await get_recipe_cost_details(session, recipe_id)
+async def get_recipe_allergens(
+    session: AsyncSession, recipe_id: int, restaurant_id: int
+) -> dict[str, Any]:
+    details = await get_recipe_cost_details(session, recipe_id, restaurant_id)
     if not details:
         return {}
     return {"recipe_id": recipe_id, "allergens": [], "ingredient_allergens": [], "persistence_supported": False}
@@ -684,11 +736,19 @@ async def get_conversions(session: AsyncSession) -> dict[str, Any]:
     }
 
 
-async def ai_cost_recipe(session: AsyncSession, request: RecipeCostingRequest) -> dict[str, Any]:
-    details = await get_recipe_cost_details(session, request.recipe_id)
+async def ai_cost_recipe(
+    session: AsyncSession, request: RecipeCostingRequest, restaurant_id: int
+) -> dict[str, Any]:
+    details = await get_recipe_cost_details(session, request.recipe_id, restaurant_id)
     if not details:
         return {}
-    pricing = await get_recipe_pricing(session, request.recipe_id, float(request.target_food_cost_percent), float(request.suggested_price or 0) or None)
+    pricing = await get_recipe_pricing(
+        session,
+        request.recipe_id,
+        restaurant_id,
+        float(request.target_food_cost_percent),
+        float(request.suggested_price or 0) or None,
+    )
     recommendations = []
     if float(details["price"]) < pricing["recommended_price"]:
         recommendations.append("Increase menu price to meet the target food-cost percentage.")
@@ -697,8 +757,18 @@ async def ai_cost_recipe(session: AsyncSession, request: RecipeCostingRequest) -
     return {"pricing": pricing, "recommendations": recommendations}
 
 
-async def record_purchase_line(session: AsyncSession, payload: PurchaseLineCreate) -> dict[str, Any]:
-    invoice = _row(await session.execute(text("SELECT id, restaurant_id, supplier_id, currency FROM invoices WHERE id = :id"), {"id": payload.invoice_id}))
+async def record_purchase_line(
+    session: AsyncSession, payload: PurchaseLineCreate, restaurant_id: int
+) -> dict[str, Any]:
+    invoice = _row(
+        await session.execute(
+            text(
+                "SELECT id, restaurant_id, supplier_id, currency FROM invoices "
+                "WHERE id = :id AND restaurant_id = :restaurant_id"
+            ),
+            {"id": payload.invoice_id, "restaurant_id": restaurant_id},
+        )
+    )
     if not invoice:
         return {}
     line_total = payload.quantity * payload.unit_cost

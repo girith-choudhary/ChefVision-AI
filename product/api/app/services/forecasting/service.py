@@ -11,9 +11,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.context import require_current_request_context
+
 
 async def _rows(session: AsyncSession, statement: str, values: dict | None = None) -> list[dict]:
-    result = await session.execute(text(statement), values or {})
+    context = require_current_request_context()
+    scoped_values = dict(values or {})
+    if "restaurant_id" in scoped_values or ":restaurant_id" in statement:
+        scoped_values["restaurant_id"] = context.restaurant_id
+    result = await session.execute(text(statement), scoped_values)
     return [dict(row._mapping) for row in result]
 
 
@@ -39,8 +45,8 @@ def unsupported_report(capability: str) -> dict:
     }
 
 
-# Core report fragments.  The restaurant filter is optional so the same query
-# supports outlet, consolidated, and company-wide reporting.
+# Core report fragments are always constrained to the active restaurant. A
+# company-wide report requires a separate, explicitly authorized scope.
 _ITEM_COST_SQL = """
 SELECT id, restaurant_id, item_id, unit_cost
 FROM (
@@ -48,6 +54,7 @@ FROM (
         PARTITION BY restaurant_id, item_id ORDER BY effective_at DESC, id DESC
     ) AS cost_rank
     FROM item_costs ic
+    WHERE ic.restaurant_id = :restaurant_id
 ) ranked_costs
 WHERE cost_rank = 1
 """
@@ -64,6 +71,7 @@ WITH events AS (
            ) AS previous_event_at
     FROM timesheets ts
     JOIN employees e ON e.id = ts.employee_id
+    WHERE e.restaurant_id = :restaurant_id
 ), work_periods AS (
     SELECT restaurant_id, employee_id, pay_rate,
            event_at::date AS business_date,
@@ -85,7 +93,7 @@ SELECT restaurant_id, business_date,
 FROM customer_receipt_items cri
 JOIN customer_receipts cr ON cr.id = cri.customer_receipt_id
 WHERE cr.business_date BETWEEN :start_date AND :end_date
-  AND (CAST(:restaurant_id AS INTEGER) IS NULL OR cr.restaurant_id = :restaurant_id)
+  AND cr.restaurant_id = :restaurant_id
 GROUP BY restaurant_id, business_date
 """
 
@@ -99,7 +107,7 @@ SELECT restaurant_id, occurred_at::date AS business_date, item_id,
 FROM item_transactions
 WHERE occurred_at::date BETWEEN :start_date AND :end_date
   AND transaction_type IN ('sale_usage', 'waste', 'count_adjustment')
-  AND (CAST(:restaurant_id AS INTEGER) IS NULL OR restaurant_id = :restaurant_id)
+  AND restaurant_id = :restaurant_id
 GROUP BY restaurant_id, occurred_at::date, item_id
 """
 
@@ -116,6 +124,7 @@ async def recurring_non_compliance(session: AsyncSession) -> list[dict]:
                MAX(occurred_at)::date AS last_seen
         FROM item_transactions
         WHERE transaction_type IN ('waste', 'count_adjustment') AND reason IS NOT NULL
+          AND restaurant_id = :restaurant_id
         GROUP BY reason
         HAVING COUNT(*) > 1
         ORDER BY occurrences DESC, locations_affected DESC, reason
@@ -134,7 +143,7 @@ async def stock_variance(session: AsyncSession) -> list[dict]:
         JOIN inventory_counts ic ON ic.id = icl.inventory_count_id
         JOIN restaurants r ON r.id = ic.restaurant_id
         JOIN items it ON it.id = icl.item_id
-        WHERE icl.variance <> 0
+        WHERE icl.variance <> 0 AND ic.restaurant_id = :restaurant_id
         ORDER BY ic.counted_at DESC NULLS LAST, icl.variance
         """,
     )
@@ -155,7 +164,7 @@ async def actual_vs_theoretical_usage(
             JOIN recipes rec ON rec.id = cri.recipe_id
             JOIN recipe_items ri ON ri.recipe_id = rec.id
             WHERE cr.business_date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR cr.restaurant_id = :restaurant_id)
+              AND cr.restaurant_id = :restaurant_id
             GROUP BY cr.restaurant_id, cr.business_date, ri.item_id
         ), actual_usage AS (
             SELECT restaurant_id, occurred_at::date AS business_date, item_id,
@@ -163,7 +172,7 @@ async def actual_vs_theoretical_usage(
             FROM item_transactions
             WHERE transaction_type = 'sale_usage'
               AND occurred_at::date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR restaurant_id = :restaurant_id)
+              AND restaurant_id = :restaurant_id
             GROUP BY restaurant_id, occurred_at::date, item_id
         )
         SELECT COALESCE(st.restaurant_id, au.restaurant_id) AS restaurant_id,
@@ -181,7 +190,7 @@ async def actual_vs_theoretical_usage(
         JOIN items it ON it.id = COALESCE(st.item_id, au.item_id)
         ORDER BY business_date, item_name
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -203,11 +212,11 @@ async def waste_and_leakage(
         JOIN items i ON i.id = t.item_id
         WHERE t.occurred_at::date BETWEEN :start_date AND :end_date
           AND t.transaction_type IN ('waste', 'count_adjustment')
-          AND (CAST(:restaurant_id AS INTEGER) IS NULL OR t.restaurant_id = :restaurant_id)
+          AND t.restaurant_id = :restaurant_id
         GROUP BY t.restaurant_id, r.name, t.item_id, i.name
         ORDER BY 2 + 1 DESC
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -255,6 +264,7 @@ async def operational_health_scores(session: AsyncSession) -> list[dict]:
         LEFT JOIN sales s ON s.restaurant_id = r.id
         LEFT JOIN waste w ON w.restaurant_id = r.id
         LEFT JOIN variance v ON v.restaurant_id = r.id
+        WHERE r.id = :restaurant_id
         ORDER BY health_score DESC
         """,
     )
@@ -269,21 +279,9 @@ async def outlet_rankings(session: AsyncSession) -> list[dict]:
 
 
 async def regional_and_company_report(session: AsyncSession) -> list[dict]:
-    """Restaurant rows plus an unallocated company-wide total."""
+    """Return the active restaurant. Company totals require a company scope."""
     rows = await operational_health_scores(session)
-    if rows:
-        total = {
-            "restaurant_id": None,
-            "restaurant_name": "COMPANY TOTAL",
-            "region": None,
-            "sales": sum(row.get("sales") or 0 for row in rows),
-            "waste_value": sum(row.get("waste_value") or 0 for row in rows),
-            "variance_units": sum(row.get("variance_units") or 0 for row in rows),
-            "health_score": sum(row.get("health_score") or 0 for row in rows) / len(rows),
-            "status": "consolidated",
-        }
-        return [{**row, "region": None} for row in rows] + [total]
-    return []
+    return [{**row, "region": None} for row in rows]
 
 
 async def cross_location_problems(session: AsyncSession) -> list[dict]:
@@ -302,6 +300,7 @@ async def corrective_actions(session: AsyncSession) -> list[dict]:
         FROM inventory_corrective_actions ca
         JOIN inventory_checklist_runs run ON run.id = ca.checklist_run_id
         JOIN restaurants r ON r.id = run.restaurant_id
+        WHERE run.restaurant_id = :restaurant_id
         ORDER BY ca.due_at NULLS LAST, ca.id
         """,
     )
@@ -311,7 +310,7 @@ async def weekly_management_report(
     session: AsyncSession, start: date | None, end: date | None
 ) -> list[dict]:
     start_date, end_date = _date_range(start, end)
-    values = {"restaurant_id": None, "start_date": start_date, "end_date": end_date}
+    values = {"start_date": start_date, "end_date": end_date}
     sales = await _rows(session, f"WITH period AS ({_SALES_SQL}) SELECT restaurant_id, business_date, sales, receipt_count FROM period", values)
     usage = await _rows(session, _ACTUAL_USAGE_SQL, values)
     labor = await _rows(session, _LABOR_SQL, values)
@@ -361,6 +360,7 @@ async def pos_data_connections(session: AsyncSession) -> list[dict]:
                COUNT(cr.id) AS receipt_count, MAX(cr.closed_at) AS last_activity_at
         FROM restaurants r
         LEFT JOIN customer_receipts cr ON cr.restaurant_id = r.id
+        WHERE r.id = :restaurant_id
         GROUP BY r.id, r.name
         ORDER BY r.name
         """,
@@ -383,6 +383,7 @@ async def price_movements(session: AsyncSession, only_alerts: bool = False) -> l
                    ) AS previous_cost
             FROM item_costs ic
             JOIN items i ON i.id = ic.item_id
+            WHERE ic.restaurant_id = :restaurant_id
         )
         SELECT restaurant_id, item_id, item_name, previous_cost, unit_cost,
                ((unit_cost - previous_cost) / NULLIF(previous_cost, 0) * 100) AS change_pct,
@@ -411,7 +412,7 @@ async def opening_closing_inventory(
                    SUM(quantity_delta) FILTER (WHERE occurred_at::date < :start_date) AS opening_quantity,
                    SUM(quantity_delta) FILTER (WHERE occurred_at::date <= :end_date) AS closing_quantity
             FROM item_transactions
-            WHERE (CAST(:restaurant_id AS INTEGER) IS NULL OR restaurant_id = :restaurant_id)
+            WHERE restaurant_id = :restaurant_id
             GROUP BY restaurant_id, item_id
         )
         SELECT b.restaurant_id, b.item_id, i.name AS item_name, i.base_unit AS unit,
@@ -424,7 +425,7 @@ async def opening_closing_inventory(
         LEFT JOIN costs c ON c.restaurant_id = b.restaurant_id AND c.item_id = b.item_id
         ORDER BY b.restaurant_id, i.name
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -449,7 +450,7 @@ async def purchased_used_remaining(
                    SUM(quantity_delta) FILTER (WHERE transaction_type = 'return') AS returned_quantity
             FROM item_transactions
             WHERE occurred_at::date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR restaurant_id = :restaurant_id)
+              AND restaurant_id = :restaurant_id
             GROUP BY restaurant_id, item_id
         ), current_stock AS (
             SELECT restaurant_id, item_id, quantity FROM item_stock
@@ -466,7 +467,7 @@ async def purchased_used_remaining(
         LEFT JOIN current_stock cs ON cs.restaurant_id = m.restaurant_id AND cs.item_id = m.item_id
         ORDER BY m.restaurant_id, i.name
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -482,14 +483,14 @@ async def discrepancies_and_waste(
             FROM inventory_count_lines icl
             JOIN inventory_counts ic ON ic.id = icl.inventory_count_id
             WHERE ic.counted_at::date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR ic.restaurant_id = :restaurant_id)
+              AND ic.restaurant_id = :restaurant_id
             GROUP BY ic.restaurant_id, icl.item_id
         ), waste AS (
             SELECT restaurant_id, item_id, SUM(ABS(quantity_delta)) AS waste_quantity
             FROM item_transactions
             WHERE transaction_type = 'waste'
               AND occurred_at::date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR restaurant_id = :restaurant_id)
+              AND restaurant_id = :restaurant_id
             GROUP BY restaurant_id, item_id
         )
         SELECT COALESCE(v.restaurant_id, w.restaurant_id) AS restaurant_id,
@@ -501,7 +502,7 @@ async def discrepancies_and_waste(
         JOIN items i ON i.id = COALESCE(v.item_id, w.item_id)
         ORDER BY ABS(COALESCE(v.variance_quantity, 0)) + COALESCE(w.waste_quantity, 0) DESC
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -509,7 +510,7 @@ async def daily_controllable_pnl(
     session: AsyncSession, start: date | None, end: date | None
 ) -> list[dict]:
     start_date, end_date = _date_range(start, end)
-    values = {"restaurant_id": None, "start_date": start_date, "end_date": end_date}
+    values = {"start_date": start_date, "end_date": end_date}
     sales = await _rows(
         session,
         f"WITH period AS ({_SALES_SQL}) SELECT restaurant_id, business_date, sales FROM period",
@@ -544,10 +545,10 @@ async def daily_labor(
         SELECT restaurant_id, business_date, labor_hours, labor_cost
         FROM labor
         WHERE business_date BETWEEN :start_date AND :end_date
-          AND (CAST(:restaurant_id AS INTEGER) IS NULL OR restaurant_id = :restaurant_id)
+          AND restaurant_id = :restaurant_id
         ORDER BY business_date
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -556,7 +557,7 @@ async def daily_sales(session: AsyncSession, start: date | None, end: date | Non
     return await _rows(
         session,
         f"WITH period AS ({_SALES_SQL}) SELECT restaurant_id, business_date, sales, receipt_count FROM period ORDER BY business_date",
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -564,7 +565,7 @@ async def food_cost(
     session: AsyncSession, start: date | None, end: date | None, actual: bool
 ) -> list[dict]:
     start_date, end_date = _date_range(start, end)
-    values = {"restaurant_id": None, "start_date": start_date, "end_date": end_date}
+    values = {"start_date": start_date, "end_date": end_date}
     if actual:
         usage_sql = """
             SELECT restaurant_id, occurred_at::date AS business_date, item_id,
@@ -572,7 +573,7 @@ async def food_cost(
             FROM item_transactions
             WHERE transaction_type = 'sale_usage'
               AND occurred_at::date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR restaurant_id = :restaurant_id)
+              AND restaurant_id = :restaurant_id
             GROUP BY restaurant_id, occurred_at::date, item_id
         """
     else:
@@ -584,7 +585,7 @@ async def food_cost(
             JOIN recipes rec ON rec.id = cri.recipe_id
             JOIN recipe_items ri ON ri.recipe_id = rec.id
             WHERE cr.business_date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR cr.restaurant_id = :restaurant_id)
+              AND cr.restaurant_id = :restaurant_id
             GROUP BY cr.restaurant_id, cr.business_date, ri.item_id
         """
     return await _rows(
@@ -614,11 +615,11 @@ async def food_usage(session: AsyncSession, start: date | None, end: date | None
         FROM item_transactions t
         JOIN items i ON i.id = t.item_id
         WHERE occurred_at::date BETWEEN :start_date AND :end_date
-          AND (CAST(:restaurant_id AS INTEGER) IS NULL OR restaurant_id = :restaurant_id)
+          AND restaurant_id = :restaurant_id
         GROUP BY restaurant_id, item_id, i.name, i.base_unit
         ORDER BY i.name
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -642,6 +643,7 @@ async def inventory_purchasing_analysis(session: AsyncSession) -> list[dict]:
         JOIN items i ON i.id = s.item_id
         LEFT JOIN costs c ON c.restaurant_id = s.restaurant_id AND c.item_id = s.item_id
         LEFT JOIN purchases p ON p.restaurant_id = s.restaurant_id AND p.item_id = s.item_id
+        WHERE s.restaurant_id = :restaurant_id
         ORDER BY inventory_value DESC
         """,
     )
@@ -657,7 +659,7 @@ async def budget_vs_actual(session: AsyncSession) -> list[dict]:
 
 async def cost_percentages(session: AsyncSession, start: date | None, end: date | None) -> list[dict]:
     start_date, end_date = _date_range(start, end)
-    values = {"restaurant_id": None, "start_date": start_date, "end_date": end_date}
+    values = {"start_date": start_date, "end_date": end_date}
     pnl = await daily_controllable_pnl(session, start_date, end_date)
     by_key = {}
     for row in pnl:
@@ -684,6 +686,7 @@ async def sales_comparisons(session: AsyncSession) -> list[dict]:
             SELECT cr.restaurant_id, DATE_TRUNC('week', cr.business_date)::date AS week_start,
                    SUM(cri.net_price) AS sales
             FROM customer_receipt_items cri JOIN customer_receipts cr ON cr.id = cri.customer_receipt_id
+            WHERE cr.restaurant_id = :restaurant_id
             GROUP BY cr.restaurant_id, DATE_TRUNC('week', cr.business_date)
         ), lagged AS (
             SELECT restaurant_id, week_start, sales,
@@ -693,6 +696,7 @@ async def sales_comparisons(session: AsyncSession) -> list[dict]:
             SELECT restaurant_id, EXTRACT(YEAR FROM business_date)::int AS year,
                    SUM(cri.net_price) AS sales
             FROM customer_receipt_items cri JOIN customer_receipts cr ON cr.id = cri.customer_receipt_id
+            WHERE cr.restaurant_id = :restaurant_id
             GROUP BY cr.restaurant_id, EXTRACT(YEAR FROM cr.business_date)
         ), annual_lagged AS (
             SELECT restaurant_id, year, sales,
@@ -723,7 +727,7 @@ async def sales_mix(session: AsyncSession, start: date | None, end: date | None)
             JOIN customer_receipts cr ON cr.id = cri.customer_receipt_id
             JOIN recipes rec ON rec.id = cri.recipe_id
             WHERE cr.business_date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR cr.restaurant_id = :restaurant_id)
+              AND cr.restaurant_id = :restaurant_id
             GROUP BY cr.restaurant_id, cri.recipe_id, rec.name, rec.category
         )
         SELECT restaurant_id, recipe_id, dish_name, category, quantity, net_sales,
@@ -731,7 +735,7 @@ async def sales_mix(session: AsyncSession, start: date | None, end: date | None)
         FROM sales
         ORDER BY net_sales DESC
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -755,7 +759,7 @@ async def dish_profitability(session: AsyncSession, start: date | None, end: dat
             JOIN recipes rec ON rec.id = cri.recipe_id
             JOIN dish_cost dc ON dc.recipe_id = cri.recipe_id AND dc.restaurant_id = cr.restaurant_id
             WHERE cr.business_date BETWEEN :start_date AND :end_date
-              AND (CAST(:restaurant_id AS INTEGER) IS NULL OR cr.restaurant_id = :restaurant_id)
+              AND cr.restaurant_id = :restaurant_id
             GROUP BY cr.restaurant_id, cri.recipe_id, rec.name, rec.category, rec.price
         )
         SELECT restaurant_id, recipe_id, dish_name, category, price, quantity, net_sales, theoretical_cost,
@@ -764,7 +768,7 @@ async def dish_profitability(session: AsyncSession, start: date | None, end: dat
         FROM sales
         ORDER BY contribution_margin DESC
         """,
-        {"restaurant_id": None, "start_date": start_date, "end_date": end_date},
+        {"start_date": start_date, "end_date": end_date},
     )
 
 
@@ -803,6 +807,7 @@ async def ingredient_price_impact(session: AsyncSession, start: date | None, end
                    LAG(unit_cost) OVER (PARTITION BY restaurant_id, item_id ORDER BY effective_at, id) AS previous_cost,
                    unit_cost AS new_cost
             FROM item_costs
+            WHERE restaurant_id = :restaurant_id
         ), usage AS (
             SELECT cr.restaurant_id, ri.item_id, SUM(cri.quantity * ri.quantity) AS units_used
             FROM customer_receipt_items cri
@@ -810,6 +815,7 @@ async def ingredient_price_impact(session: AsyncSession, start: date | None, end
             JOIN recipes rec ON rec.id = cri.recipe_id
             JOIN recipe_items ri ON ri.recipe_id = rec.id
             WHERE cr.business_date BETWEEN :start_date AND :end_date
+              AND cr.restaurant_id = :restaurant_id
             GROUP BY cr.restaurant_id, ri.item_id
         )
         SELECT pc.restaurant_id, pc.item_id, i.name AS item_name, pc.previous_cost, pc.new_cost,
@@ -879,7 +885,6 @@ class PosReceiptItemImport(BaseModel):
 
 
 class PosReceiptImport(BaseModel):
-    restaurant_id: int
     receipt_number: str
     business_date: date
     channel: str = Field(default="pos_import")
@@ -887,13 +892,15 @@ class PosReceiptImport(BaseModel):
     items: list[PosReceiptItemImport] = Field(min_length=1)
 
 
-async def import_pos_receipts(session: AsyncSession, receipts: list[PosReceiptImport]) -> dict:
+async def import_pos_receipts(
+    session: AsyncSession, receipts: list[PosReceiptImport], restaurant_id: int
+) -> dict:
     imported = 0
     try:
         for receipt in receipts:
             existing = await session.execute(
                 text("SELECT id FROM customer_receipts WHERE restaurant_id = :r AND receipt_number = :n"),
-                {"r": receipt.restaurant_id, "n": receipt.receipt_number},
+                {"r": restaurant_id, "n": receipt.receipt_number},
             )
             receipt_id = existing.scalar_one_or_none()
             if receipt_id is None:
@@ -902,11 +909,19 @@ async def import_pos_receipts(session: AsyncSession, receipts: list[PosReceiptIm
                         INSERT INTO customer_receipts (restaurant_id, receipt_number, business_date, channel, closed_at)
                         VALUES (:r, :n, :d, :c, CAST(:closed_at AS TIMESTAMPTZ)) RETURNING id
                     """),
-                    {"r": receipt.restaurant_id, "n": receipt.receipt_number, "d": receipt.business_date,
+                    {"r": restaurant_id, "n": receipt.receipt_number, "d": receipt.business_date,
                      "c": receipt.channel, "closed_at": receipt.closed_at},
                 )
                 receipt_id = result.scalar_one()
             for item in receipt.items:
+                owned_recipe = await session.execute(
+                    text("SELECT 1 FROM recipes WHERE id = :recipe AND restaurant_id = :restaurant"),
+                    {"recipe": item.recipe_id, "restaurant": restaurant_id},
+                )
+                if owned_recipe.scalar_one_or_none() is None:
+                    raise ValueError(
+                        f"Recipe {item.recipe_id} does not belong to restaurant {restaurant_id}"
+                    )
                 await session.execute(
                     text("""
                         INSERT INTO customer_receipt_items
@@ -928,9 +943,11 @@ async def import_pos_receipts(session: AsyncSession, receipts: list[PosReceiptIm
 
 
 
-async def import_pmix(session: AsyncSession, receipts: list[PosReceiptImport]) -> dict:
+async def import_pmix(
+    session: AsyncSession, receipts: list[PosReceiptImport], restaurant_id: int
+) -> dict:
     for receipt in receipts:
         receipt.channel = "pmix_import"
-    result = await import_pos_receipts(session, receipts)
+    result = await import_pos_receipts(session, receipts, restaurant_id)
     result["source"] = "PMIX"
     return result

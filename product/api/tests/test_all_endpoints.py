@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from urllib.parse import unquote, urlparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock, patch
 
 import asyncpg
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services.llm.kernel import service as kernel_service
 from app.services.llm.kernel.service import STAGE_FILES
+from tests.auth_support import auth_headers, ensure_test_identity
 
 
 def database_settings():
@@ -25,8 +27,30 @@ def database_settings():
     }
 
 
+REQUEST_HEADERS: dict[str, str] = {}
+
+
+def _without_server_owned_tenant(value):
+    if isinstance(value, dict):
+        return {
+            key: _without_server_owned_tenant(item)
+            for key, item in value.items()
+            if key != "restaurant_id"
+        }
+    if isinstance(value, list):
+        return [_without_server_owned_tenant(item) for item in value]
+    return value
+
+
 def request(client, method, path, *, params=None, json=None, files=None):
-    response = client.request(method, path, params=params, json=json, files=files)
+    response = client.request(
+        method,
+        path,
+        params=params,
+        json=_without_server_owned_tenant(json),
+        files=files,
+        headers=REQUEST_HEADERS,
+    )
     assert response.status_code < 500, f"{method} {path}: {response.status_code} {response.text}"
     return response
 
@@ -41,6 +65,7 @@ def ensure_restaurant():
     async def read_or_create_restaurant():
         connection = await asyncpg.connect(**database_settings())
         try:
+            await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
             restaurant_id = await connection.fetchval("SELECT id FROM restaurants LIMIT 1")
             if restaurant_id is None:
                 restaurant_id = await connection.fetchval(
@@ -57,6 +82,7 @@ def ensure_restaurant():
 async def snapshot_database():
     connection = await asyncpg.connect(**database_settings())
     try:
+        await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
         tables = [
             row["relname"] for row in await connection.fetch(
                 "SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
@@ -65,11 +91,8 @@ async def snapshot_database():
         ]
         snapshot = {}
         for table in tables:
-            rows = await connection.fetch(f'SELECT id, to_jsonb(t) AS data FROM public."{table}" t')
-            snapshot[table] = {
-                row["id"]: json.loads(row["data"]) if isinstance(row["data"], str) else dict(row["data"])
-                for row in rows
-            }
+            rows = await connection.fetch(f'SELECT * FROM public."{table}"')
+            snapshot[table] = {row["id"]: dict(row) for row in rows}
         return snapshot
     finally:
         await connection.close()
@@ -78,6 +101,13 @@ async def snapshot_database():
 async def restore_database(snapshot):
     connection = await asyncpg.connect(**database_settings())
     try:
+        await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
+        audit_rows = await connection.fetch("SELECT id FROM audit_log")
+        new_audit_ids = [row["id"] for row in audit_rows if row["id"] not in snapshot["audit_log"]]
+        if new_audit_ids:
+            await connection.execute(
+                "DELETE FROM audit_log WHERE id = ANY($1::bigint[])", new_audit_ids
+            )
         foreign_children = {
             row["child"]: set()
             for row in await connection.fetch(
@@ -119,13 +149,8 @@ async def restore_database(snapshot):
 
         for table in deletion_order:
             before = snapshot[table]
-            current_rows = await connection.fetch(
-                f'SELECT id, to_jsonb(t) AS data FROM public."{table}" t'
-            )
-            current = {
-                row["id"]: json.loads(row["data"]) if isinstance(row["data"], str) else dict(row["data"])
-                for row in current_rows
-            }
+            current_rows = await connection.fetch(f'SELECT * FROM public."{table}"')
+            current = {row["id"]: dict(row) for row in current_rows}
             new_ids = [row_id for row_id in current if row_id not in before]
             if new_ids:
                 await connection.execute(
@@ -134,19 +159,13 @@ async def restore_database(snapshot):
                 )
             for row_id, original in before.items():
                 if row_id in current and current[row_id] != original:
-                    columns = list(original)
+                    columns = [column for column in original if column != "id"]
                     assignments = ", ".join(f"{column} = ${index + 2}" for index, column in enumerate(columns))
                     values = [row_id, *(original[column] for column in columns)]
                     await connection.execute(
                         f'UPDATE public."{table}" SET {assignments} WHERE id = $1', *values
                     )
 
-        audit_rows = await connection.fetch("SELECT id FROM audit_log")
-        new_audit_ids = [row["id"] for row in audit_rows if row["id"] not in snapshot["audit_log"]]
-        if new_audit_ids:
-            await connection.execute(
-                "DELETE FROM audit_log WHERE id = ANY($1::bigint[])", new_audit_ids
-            )
     finally:
         await connection.close()
 
@@ -160,7 +179,29 @@ def test_all_service_endpoints_use_the_database_without_500s():
                 for filename in STAGE_FILES:
                     (kernel_directory / filename).write_text("# endpoint matrix\n", encoding="utf-8")
                 kernel_service.KERNEL_DIR = kernel_directory
-                run_endpoint_matrix(client)
+
+                async def fake_stream_chat(*args, **kwargs):
+                    yield 'data: {"done":true}\n\ndata: [DONE]\n\n'
+
+                with (
+                    patch(
+                        "app.services.assistant.router.tools.chat",
+                        new=AsyncMock(return_value={"message": "matrix"}),
+                    ),
+                    patch(
+                        "app.services.assistant.router.tools.stream_chat",
+                        new=fake_stream_chat,
+                    ),
+                    patch(
+                        "app.services.forecasting.router.service.operational_performance_answer",
+                        new=AsyncMock(return_value={}),
+                    ),
+                    patch(
+                        "app.services.forecasting.router.service.cost_performance_answer",
+                        new=AsyncMock(return_value={}),
+                    ),
+                ):
+                    run_endpoint_matrix(client)
     finally:
         asyncio.run(restore_database(snapshot))
     assert asyncio.run(snapshot_database()) == snapshot
@@ -168,6 +209,9 @@ def test_all_service_endpoints_use_the_database_without_500s():
 
 def run_endpoint_matrix(client):
         restaurant_id = ensure_restaurant()
+        ensure_test_identity(restaurant_id)
+        REQUEST_HEADERS.clear()
+        REQUEST_HEADERS.update(auth_headers(restaurant_id))
         assert client.get("/health").status_code == 200
         unique = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:6]}"
 

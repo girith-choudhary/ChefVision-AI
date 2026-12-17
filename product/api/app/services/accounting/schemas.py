@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class SupplierCreate(BaseModel):
-    restaurant_id: int
     name: str = Field(min_length=1, max_length=180)
     email: str | None = None
     phone: str | None = None
@@ -27,7 +26,6 @@ class InvoiceLineCreate(BaseModel):
 
 
 class InvoiceCreate(BaseModel):
-    restaurant_id: int
     supplier_id: int
     invoice_number: str = Field(min_length=1, max_length=80)
     invoice_date: date
@@ -40,7 +38,6 @@ class InvoiceCreate(BaseModel):
 
 
 class VendorMappingCreate(BaseModel):
-    restaurant_id: int
     item_id: int
     supplier_id: int
     vendor_sku: str | None = None
@@ -49,7 +46,6 @@ class VendorMappingCreate(BaseModel):
 
 
 class AccountingCategoryCreate(BaseModel):
-    restaurant_id: int
     name: str = Field(min_length=1, max_length=80)
     item_category: str | None = Field(default=None, max_length=80)
     notes: str | None = None
@@ -68,7 +64,6 @@ class PurchaseOrderLineCreate(BaseModel):
 
 
 class PurchaseOrderCreate(BaseModel):
-    restaurant_id: int
     supplier_id: int
     order_number: str = Field(min_length=1, max_length=60)
     supplier_contract_id: int | None = None
@@ -79,7 +74,6 @@ class PurchaseOrderCreate(BaseModel):
 
 
 class BillPaymentCreate(BaseModel):
-    restaurant_id: int
     invoice_id: int
     amount: Decimal = Field(gt=0)
     currency: str = "USD"
@@ -106,7 +100,6 @@ class LaborTimesheetEvent(BaseModel):
 
 
 class LaborImportCreate(BaseModel):
-    restaurant_id: int
     source: str = Field(min_length=1, max_length=80)
     external_id: str | None = None
     period_start: date

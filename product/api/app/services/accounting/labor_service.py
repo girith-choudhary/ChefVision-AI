@@ -120,8 +120,10 @@ async def _ensure_employee(session: AsyncSession, restaurant_id: int, employee_n
     return employee
 
 
-async def import_labor_data(session: AsyncSession, payload) -> dict:
-    if await session.get(Restaurant, payload.restaurant_id) is None:
+async def import_labor_data(
+    session: AsyncSession, payload, *, restaurant_id: int
+) -> dict:
+    if await session.get(Restaurant, restaurant_id) is None:
         raise HTTPException(404, "Restaurant not found")
     if payload.period_start > payload.period_end:
         raise HTTPException(422, "period_start must be on or before period_end")
@@ -129,7 +131,7 @@ async def import_labor_data(session: AsyncSession, payload) -> dict:
     for employee_data in payload.employees:
         employee = await _ensure_employee(
             session,
-            payload.restaurant_id,
+            restaurant_id,
             employee_data.employee_number,
             employee_data.name,
             employee_data.role,
@@ -143,7 +145,7 @@ async def import_labor_data(session: AsyncSession, payload) -> dict:
         else:
             employee = await _ensure_employee(
                 session,
-                payload.restaurant_id,
+                restaurant_id,
                 event_data.employee_number,
                 event_data.employee_name,
                 event_data.role,
@@ -158,7 +160,7 @@ async def import_labor_data(session: AsyncSession, payload) -> dict:
         ))
         event_count += 1
     batch = LaborImportBatch(
-        restaurant_id=payload.restaurant_id,
+        restaurant_id=restaurant_id,
         source=payload.source,
         external_id=payload.external_id,
         period_start=payload.period_start,

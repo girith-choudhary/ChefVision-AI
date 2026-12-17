@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import get_request_context
+from app.core.context import RequestContext
 from app.core.db import get_session
 from app.services.assistant.ai_tool import ai_tool
 from app.services.data import db, engine, traces, uptime
@@ -150,9 +152,10 @@ async def list_pos_connections():
 @ai_tool(description="Import a POS sales receipt and create inventory usage", name="import_pos_sales")
 async def import_pos_sales(
     payload: SalesIn,
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    result = await engine.import_sales(session, payload, kind="pos")
+    result = await engine.import_sales(session, payload, kind="pos", restaurant_id=context.restaurant_id)
     await session.commit()
     return result
 
@@ -161,9 +164,10 @@ async def import_pos_sales(
 @ai_tool(description="Import a PMIX sales record and create inventory usage", name="import_pmix")
 async def import_pmix(
     payload: SalesIn,
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    result = await engine.import_sales(session, payload, kind="pmix")
+    result = await engine.import_sales(session, payload, kind="pmix", restaurant_id=context.restaurant_id)
     await session.commit()
     return result
 
@@ -183,9 +187,10 @@ async def import_labor(
 @ai_tool(description="Create an order through a supported vendor integration", name="create_vendor_order")
 async def create_vendor_order(
     payload: OrderIn,
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    result = await engine.create_vendor_order(session, payload)
+    result = await engine.create_vendor_order(session, payload, restaurant_id=context.restaurant_id)
     await session.commit()
     return result
 
@@ -193,12 +198,12 @@ async def create_vendor_order(
 @router.get("/engine/sales/daily")
 @ai_tool(description="Read daily POS sales entries and totals", name="daily_sales_report")
 async def daily_sales_report(
-    restaurant_id: int,
     business_date: date,
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
     return await engine.daily_sales_report(
-        session, restaurant_id=restaurant_id, business_date=business_date
+        session, restaurant_id=context.restaurant_id, business_date=business_date
     )
 
 
@@ -206,11 +211,11 @@ async def daily_sales_report(
 @ai_tool(description="Create an accounting-system transfer envelope for an invoice", name="transfer_invoice_to_accounting")
 async def transfer_invoice_to_accounting(
     invoice_id: int,
-    restaurant_id: int,
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
     return await engine.invoice_transfer(
-        session, restaurant_id=restaurant_id, invoice_id=invoice_id
+        session, restaurant_id=context.restaurant_id, invoice_id=invoice_id
     )
 
 

@@ -4,8 +4,9 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 
+from app.core.auth import get_request_context
+from app.core.context import RequestContext
 from app.core.db import get_session
-from app.core.restaurant_context import get_current_restaurant_id
 from app.services.accounting.document_ingestion import ingest_accounting_document
 from app.services.assistant.ai_tool import ai_tool
 from app.services.assistant import tools
@@ -59,13 +60,13 @@ async def chat_stream(
 @router.post("/upload")
 @ai_tool(description="Upload a restaurant image, file, or document for classification and processing", name="upload_document")
 async def upload_document(
-    restaurant_id: int = Depends(get_current_restaurant_id),
+    context: RequestContext = Depends(get_request_context),
     file: UploadFile = File(...),
     session: AsyncSession = Depends(get_session),
 ):
     return await ingest_accounting_document(
         session,
-        restaurant_id=restaurant_id,
+        restaurant_id=context.restaurant_id,
         upload=file,
         source="assistant",
     )

@@ -13,6 +13,7 @@ dependencies = [
     "aio-pika>=9.4",
     "temporalio>=1.8",
     "meta-sam-parser>=0.0.6",
+    "PyJWT[crypto]>=2.10",
 ]
 
 [project.optional-dependencies]

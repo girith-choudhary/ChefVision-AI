@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   devIndicators: false,
-  allowedDevOrigins: ["undaunted-gush-knee.ngrok-free.dev"],
+  allowedDevOrigins: ["undaunted-gush-knee.ngrok-free.dev", "playhouse-bulk-grading.ngrok-free.dev"],
   outputFileTracingRoot: path.resolve(path.dirname(fileURLToPath(import.meta.url))),
 };
 

@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     app_name: str = "ChefVision API"
     database_url: str = "postgresql://localhost:5432/chefvision"
     debug: bool = True
+    database_null_pool: bool = False
     meta_base_url: str = "https://api.meta.ai/v1"
     meta_api: str = ""  # META_API from .env — Meta (Llama) API key
     meta_model: str = "muse-spark-1.3-contributor"
@@ -39,6 +40,11 @@ class Settings(BaseSettings):
     agents_redis_stream: str = "agents:jobs"
     agents_rabbit_exchange: str = "chefvision.events"
     agents_max_redis_attempts: int = 3
+    auth_jwt_secret: str = ""
+    auth_jwt_algorithm: str = "HS256"
+    auth_jwt_issuer: str = ""
+    auth_jwt_audience: str = ""
+    auth_jwks_url: str = ""
 
     model_config = {
         "env_file": API_ROOT / ".env",

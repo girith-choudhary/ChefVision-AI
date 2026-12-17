@@ -4,12 +4,17 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.auth import get_request_context
+from app.core.context import RequestContext
 from app.core.db import get_session
 from app.services.assistant.ai_tool import ai_tool
 from app.services.forecasting import service
 from app.services.forecasting.service import PosReceiptImport
 
-router = APIRouter(tags=["forecasting"])
+router = APIRouter(
+    tags=["forecasting"],
+    dependencies=[Depends(get_request_context)],
+)
 
 
 class QuestionPayload(BaseModel):
@@ -68,19 +73,19 @@ async def operational_health(session: AsyncSession = Depends(get_session)):
 
 
 @router.get("/outlet-rankings")
-@ai_tool(description="Rank outlets and compare performance", name="outlet_rankings")
+@ai_tool(description="Rank the active outlet using its operational health score", name="outlet_rankings")
 async def outlet_rankings(session: AsyncSession = Depends(get_session)):
     return await service.outlet_rankings(session)
 
 
 @router.get("/regional-company-report")
-@ai_tool(description="Report location and company-wide performance", name="regional_company_report")
+@ai_tool(description="Report performance for the active restaurant", name="regional_company_report")
 async def regional_company_report(session: AsyncSession = Depends(get_session)):
     return await service.regional_and_company_report(session)
 
 
 @router.get("/cross-location-problems")
-@ai_tool(description="Identify recurring problems across locations", name="cross_location_problems")
+@ai_tool(description="Identify recurring problems for the active restaurant", name="cross_location_problems")
 async def cross_location_problems(session: AsyncSession = Depends(get_session)):
     return await service.cross_location_problems(session)
 
@@ -371,18 +376,20 @@ async def pricing_recommendations(
 @ai_tool(description="Import POS sales receipts", name="import_pos_sales_receipts")
 async def import_pos_sales_receipts(
     receipts: list[PosReceiptImport],
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    return await service.import_pos_receipts(session, receipts)
+    return await service.import_pos_receipts(session, receipts, context.restaurant_id)
 
 
 @router.post("/pmix/import")
 @ai_tool(description="Import PMIX sales data", name="import_pmix_receipts")
 async def import_pmix_receipts(
     receipts: list[PosReceiptImport],
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    return await service.import_pmix(session, receipts)
+    return await service.import_pmix(session, receipts, context.restaurant_id)
 
 
 @router.get("/daily-sales-entries")
@@ -396,7 +403,7 @@ async def daily_sales_entries(
 
 
 @router.get("/consolidated")
-@ai_tool(description="Consolidate reporting across multiple restaurants", name="consolidated")
+@ai_tool(description="Consolidate reporting for the active restaurant", name="consolidated")
 async def consolidated(
     start_date: date | None = None,
     end_date: date | None = None,

@@ -1,0 +1,83 @@
+{
+  "column_omissions": {
+    "customer_receipts": [
+      "channel",
+      "created_at",
+      "updated_at"
+    ],
+    "employee_schedules": [
+      "created_at",
+      "updated_at"
+    ],
+    "employees": [
+      "created_at",
+      "updated_at"
+    ],
+    "inventory_count_lines": [
+      "variance"
+    ],
+    "inventory_counts": [
+      "updated_at"
+    ],
+    "invoice_items": [
+      "created_at",
+      "updated_at"
+    ],
+    "item_costs": [
+      "created_at"
+    ],
+    "item_stock": [
+      "created_at",
+      "updated_at"
+    ],
+    "item_transactions": [
+      "created_at"
+    ],
+    "items": [
+      "created_at",
+      "updated_at"
+    ],
+    "purchase_order_items": [
+      "created_at",
+      "updated_at"
+    ],
+    "restaurants": [
+      "created_at",
+      "updated_at"
+    ],
+    "shifts": [
+      "created_at",
+      "updated_at"
+    ],
+    "supplier_contract_items": [
+      "created_at"
+    ],
+    "supplier_contracts": [
+      "created_at",
+      "updated_at"
+    ],
+    "timesheets": [
+      "created_at"
+    ]
+  },
+  "live_only_tables": [
+    "ai_artifact_versions",
+    "audit_log",
+    "restaurant_memberships",
+    "users"
+  ],
+  "nullable_tenant_columns": [
+    "agent_events",
+    "agent_runs",
+    "agent_schedules",
+    "ai_conversations",
+    "audit_log",
+    "suppliers",
+    "uploaded_documents"
+  ],
+  "_notes": {
+    "column_omissions": "Server-managed SQL columns missing from ORM mappings. Add them to models and shrink this baseline.",
+    "live_only_tables": "SQL-managed platform tables with no ORM model.",
+    "nullable_tenant_columns": "Legacy or intentionally global rows. RLS hides NULL tenant rows until attribution is resolved."
+  }
+}

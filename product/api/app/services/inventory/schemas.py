@@ -34,7 +34,6 @@ class InventoryItemCreate(BaseModel):
     desired_level: float = 0
     opening_quantity: float = 0
     yield_factor: float = 1
-    restaurant_id: int = 1
 
 
 class StockCountLineInput(BaseModel):
@@ -46,7 +45,6 @@ class StockCountCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     sheet_name: str
-    restaurant_id: int = 1
     created_by: str = ""
     notes: str = ""
     lines: list[StockCountLineInput] = []
@@ -71,7 +69,6 @@ class StockMovementCreate(BaseModel):
     reason: str = ""
     reference: str = ""
     occurred_at: datetime | None = None
-    restaurant_id: int = 1
 
 
 class TheoreticalUsageLine(BaseModel):
@@ -112,7 +109,6 @@ class ChecklistTemplateCreate(BaseModel):
     reminder_minutes: int = 0
     escalation_minutes: int = 0
     sop_url: str = ""
-    restaurant_id: int = 1
     items: list[ChecklistTemplateItemInput] = []
 
 
@@ -127,7 +123,6 @@ class ChecklistRunCreate(BaseModel):
     outlet: str | None = None
     department: str | None = None
     shift: str | None = None
-    restaurant_id: int = 1
 
 
 class ChecklistResultCreate(BaseModel):
@@ -183,7 +178,6 @@ class EquipmentCreate(BaseModel):
     temperature_unit: str = "C"
     purchase_cost: float = 0
     installed_at: date | None = None
-    restaurant_id: int = 1
 
 
 class EquipmentContractCreate(BaseModel):

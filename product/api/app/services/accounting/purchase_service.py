@@ -25,8 +25,10 @@ from app.services.accounting.models import (
 )
 
 
-async def create_purchase_order(session: AsyncSession, payload) -> dict:
-    if await session.get(Restaurant, payload.restaurant_id) is None:
+async def create_purchase_order(
+    session: AsyncSession, payload, *, restaurant_id: int
+) -> dict:
+    if await session.get(Restaurant, restaurant_id) is None:
         raise HTTPException(404, "Restaurant not found")
     await get_supplier(session, payload.supplier_id)
     item_ids = {line.item_id for line in payload.lines}
@@ -34,7 +36,7 @@ async def create_purchase_order(session: AsyncSession, payload) -> dict:
         if await session.get(Item, item_id) is None:
             raise HTTPException(404, "One or more items not found")
     order = PurchaseOrder(
-        restaurant_id=payload.restaurant_id,
+        restaurant_id=restaurant_id,
         supplier_id=payload.supplier_id,
         supplier_contract_id=payload.supplier_contract_id,
         order_number=payload.order_number,
@@ -58,8 +60,13 @@ async def create_purchase_order(session: AsyncSession, payload) -> dict:
     return result
 
 
-async def get_purchase_order(session: AsyncSession, order_id: int) -> dict:
-    order = await session.get(PurchaseOrder, order_id)
+async def get_purchase_order(
+    session: AsyncSession, order_id: int, restaurant_id: int | None = None
+) -> dict:
+    query = select(PurchaseOrder).where(PurchaseOrder.id == order_id)
+    if restaurant_id is not None:
+        query = query.where(PurchaseOrder.restaurant_id == restaurant_id)
+    order = await session.scalar(query)
     if order is None:
         raise HTTPException(404, "Purchase order not found")
     lines = (await session.scalars(select(PurchaseOrderItem).where(PurchaseOrderItem.purchase_order_id == order_id))).all()
@@ -130,7 +137,9 @@ async def order_guide(
     return result
 
 
-async def shared_order_guide(session: AsyncSession, item_name: str | None = None) -> list[dict]:
+async def shared_order_guide(
+    session: AsyncSession, item_name: str | None = None, *, restaurant_id: int
+) -> list[dict]:
     query = (
         select(
             ItemStock.item_id,
@@ -140,6 +149,7 @@ async def shared_order_guide(session: AsyncSession, item_name: str | None = None
             func.count(ItemStock.restaurant_id.distinct()).label("outlet_count"),
         )
         .join(Item, Item.id == ItemStock.item_id)
+        .where(ItemStock.restaurant_id == restaurant_id)
         .group_by(ItemStock.item_id, Item.name)
         .order_by(Item.name)
     )
@@ -208,12 +218,16 @@ async def purchase_analysis(session: AsyncSession, restaurant_id: int) -> dict:
             {"supplier_id": supplier_id, "supplier_name": supplier_names.get(supplier_id), "spend": spend}
             for supplier_id, spend in sorted(supplier_spend.items(), key=lambda pair: pair[1], reverse=True)
         ],
-        "price_increase_alerts": await unexpected_price_increases(session),
+        "price_increase_alerts": await unexpected_price_increases(
+            session, restaurant_id=restaurant_id
+        ),
     }
 
 
-async def export_purchase_order(session: AsyncSession, order_id: int, payload) -> dict:
-    order = await get_purchase_order(session, order_id)
+async def export_purchase_order(
+    session: AsyncSession, order_id: int, payload, *, restaurant_id: int
+) -> dict:
+    order = await get_purchase_order(session, order_id, restaurant_id)
     export = AccountingExport(
         purchase_order_id=order_id,
         target=payload.target,
@@ -228,10 +242,17 @@ async def export_purchase_order(session: AsyncSession, order_id: int, payload) -
     return {"integration": scalar_dict(export), "purchase_order": order}
 
 
-async def create_bill_payment(session: AsyncSession, payload) -> dict:
-    if await session.get(Restaurant, payload.restaurant_id) is None:
+async def create_bill_payment(
+    session: AsyncSession, payload, *, restaurant_id: int
+) -> dict:
+    if await session.get(Restaurant, restaurant_id) is None:
         raise HTTPException(404, "Restaurant not found")
-    invoice = await session.get(Invoice, payload.invoice_id)
+    invoice = await session.scalar(
+        select(Invoice).where(
+            Invoice.id == payload.invoice_id,
+            Invoice.restaurant_id == restaurant_id,
+        )
+    )
     if invoice is None:
         raise HTTPException(404, "Invoice not found")
     paid = await _paid_amount(session, invoice)
@@ -239,7 +260,7 @@ async def create_bill_payment(session: AsyncSession, payload) -> dict:
     if payload.amount > balance:
         raise HTTPException(409, f"Payment exceeds remaining balance of {balance}")
     payment = BillPayment(
-        restaurant_id=payload.restaurant_id,
+        restaurant_id=restaurant_id,
         invoice_id=invoice.id,
         amount=payload.amount,
         currency=payload.currency,

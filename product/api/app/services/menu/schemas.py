@@ -13,7 +13,6 @@ class IngredientCreate(BaseModel):
 
 
 class RecipeCreate(BaseModel):
-    restaurant_id: int
     name: str = Field(min_length=1, max_length=180)
     category: str = "finished_dish"
     price: Decimal = Field(default=Decimal("0"), ge=0)

@@ -37,7 +37,7 @@ class ChecklistTemplate(Base):
     __tablename__ = "inventory_checklist_templates"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    restaurant_id: Mapped[int] = mapped_column(default=1)
+    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), index=True)
     name: Mapped[str] = mapped_column(String(160))
     template_type: Mapped[str] = mapped_column(String(32), default="operational")
     recurrence: Mapped[str] = mapped_column(String(32), default="daily")
@@ -74,7 +74,7 @@ class ChecklistRun(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     template_id: Mapped[int] = mapped_column(ForeignKey("inventory_checklist_templates.id"))
-    restaurant_id: Mapped[int] = mapped_column(default=1)
+    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), index=True)
     scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="scheduled")
@@ -128,7 +128,7 @@ class Equipment(Base):
     __tablename__ = "inventory_equipment"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    restaurant_id: Mapped[int] = mapped_column(default=1)
+    restaurant_id: Mapped[int] = mapped_column(ForeignKey("restaurants.id"), index=True)
     name: Mapped[str] = mapped_column(String(160))
     asset_tag: Mapped[str] = mapped_column(String(80), default="")
     category: Mapped[str] = mapped_column(String(80), default="")
