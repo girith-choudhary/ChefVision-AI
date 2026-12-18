@@ -272,11 +272,12 @@ export default function SmoothTab({
   value,
   onChange,
   className,
-  activeColor = "bg-zinc-900 dark:bg-zinc-100",
-  activeTextColor = "text-white dark:text-zinc-900",
+  activeColor = "bg-app-fg",
+  activeTextColor = "text-app-bg",
   label = "Sections",
 }: SmoothTabProps) {
   const count = items.length;
+  const hasPanels = items.some((item) => item.content !== undefined);
   const indexOf = (id: string | undefined) =>
     Math.max(
       items.findIndex((item) => item.id === id),
@@ -541,7 +542,7 @@ export default function SmoothTab({
       <div className="flex justify-center">
         <div
           aria-label={label}
-          className="relative inline-flex max-w-full rounded-full bg-zinc-100 p-1 dark:bg-zinc-900"
+          className="relative inline-flex max-w-full rounded-full bg-app-active p-1"
           ref={tablistRef}
           role="tablist"
         >
@@ -604,6 +605,7 @@ export default function SmoothTab({
         </div>
       </div>
 
+      {hasPanels && (
       <div
         className="relative touch-pan-y select-none overflow-hidden rounded-2xl border border-zinc-200 bg-white data-dragging:cursor-grabbing dark:border-zinc-800 dark:bg-zinc-950"
         onClickCapture={(e) => {
@@ -649,6 +651,7 @@ export default function SmoothTab({
           ))}
         </div>
       </div>
+      )}
     </div>
   );
 }

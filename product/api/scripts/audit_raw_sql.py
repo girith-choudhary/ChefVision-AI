@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -118,16 +120,33 @@ def check_statement(sql: str, live_columns: dict[str, set[str]]) -> list[str]:
     return problems
 
 
-async def main() -> int:
-    env: dict[str, str] = {}
+def _dotenv_value(key: str) -> str | None:
     env_path = API_ROOT / ".env"
-    if env_path.exists():
-        for line in env_path.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, _, value = line.partition("=")
-                env[key.strip()] = value.strip().strip('"').strip("'")
-    url = env["DATABASE_URL"].replace("postgresql+asyncpg", "postgresql")
+    if not env_path.exists():
+        return None
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        if name.strip() == key:
+            return value.strip().strip('"').strip("'")
+    return None
+
+
+def default_database_url() -> str:
+    return (
+        os.environ.get("DATABASE_URL")
+        or _dotenv_value("DATABASE_URL")
+        or "postgresql://localhost:5432/chefvision"
+    )
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database-url", default=default_database_url())
+    args = parser.parse_args()
+    url = args.database_url.replace("postgresql+asyncpg", "postgresql")
     parsed = urlparse(url)
     conn_settings = {
         "host": parsed.hostname,

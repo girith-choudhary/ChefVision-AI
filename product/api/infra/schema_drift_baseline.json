@@ -41,6 +41,10 @@
       "created_at",
       "updated_at"
     ],
+    "restaurant_timings": [
+      "created_at",
+      "updated_at"
+    ],
     "restaurants": [
       "created_at",
       "updated_at"
@@ -64,6 +68,7 @@
     "ai_artifact_versions",
     "audit_log",
     "restaurant_memberships",
+    "revoked_tokens",
     "users"
   ],
   "nullable_tenant_columns": [
@@ -77,7 +82,7 @@
   ],
   "_notes": {
     "column_omissions": "Server-managed SQL columns missing from ORM mappings. Add them to models and shrink this baseline.",
-    "live_only_tables": "SQL-managed platform tables with no ORM model.",
+    "live_only_tables": "SQL-managed platform and auth tables with no ORM model.",
     "nullable_tenant_columns": "Legacy or intentionally global rows. RLS hides NULL tenant rows until attribution is resolved."
   }
 }

@@ -1,10 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import get_request_context
+from app.core.auth import decode_bearer_token, get_request_context, token_digest
 from app.core.context import RequestContext
 from app.core.db import get_raw_session
+from app.core.route_policies import catalog_for_app
 from app.services.auth.schemas import (
     AuthResponse,
     AuthUser,
@@ -57,6 +61,7 @@ async def available_restaurants(
 @router.post("/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def signup(
     payload: SignupRequest,
+    request: Request,
     session: AsyncSession = Depends(get_raw_session),
 ) -> AuthResponse:
     await session.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
@@ -95,13 +100,31 @@ async def signup(
             },
         )
     ).first()
-    await session.execute(
-        text(
-            "INSERT INTO restaurant_memberships (user_id, restaurant_id, role) "
-            "VALUES (:user_id, :restaurant_id, 'manager')"
-        ),
-        {"user_id": user.id, "restaurant_id": restaurant.id},
-    )
+    membership_id = (
+        await session.execute(
+            text(
+                "INSERT INTO restaurant_memberships (user_id, restaurant_id, role) "
+                "VALUES (:user_id, :restaurant_id, 'manager') RETURNING id"
+            ),
+            {"user_id": user.id, "restaurant_id": restaurant.id},
+        )
+    ).scalar_one()
+    permission_keys = sorted(catalog_for_app(request.app))
+    if permission_keys:
+        await session.execute(
+            text(
+                "INSERT INTO membership_permissions "
+                "(restaurant_id, membership_id, permission_key, effect, granted_by) "
+                "SELECT :restaurant_id, :membership_id, permission_key, 'allow', :user_id "
+                "FROM unnest(CAST(:keys AS text[])) AS permission_key"
+            ),
+            {
+                "restaurant_id": restaurant.id,
+                "membership_id": membership_id,
+                "user_id": user.id,
+                "keys": permission_keys,
+            },
+        )
     await session.commit()
 
     return _auth_response(
@@ -185,7 +208,30 @@ async def read_context(
         "restaurant_id": context.restaurant_id,
         "restaurant_ids": sorted(context.restaurant_ids),
         "roles": sorted(context.roles),
+        "permissions": sorted(context.permissions),
     }
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    authorization: Annotated[str | None, Header()] = None,
+    session: AsyncSession = Depends(get_raw_session),
+) -> Response:
+    """Revoke the presented bearer token so it can no longer be used."""
+    token, claims = decode_bearer_token(authorization)
+    await session.execute(
+        text(
+            "INSERT INTO revoked_tokens (token_hash, expires_at) "
+            "VALUES (:token_hash, :expires_at) "
+            "ON CONFLICT (token_hash) DO NOTHING"
+        ),
+        {
+            "token_hash": token_digest(token),
+            "expires_at": datetime.fromtimestamp(int(claims["exp"]), UTC),
+        },
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/restaurants")

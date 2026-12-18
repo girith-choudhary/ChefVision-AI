@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "../styles/light/palette.css";
+@import "../styles/dark/palette.css";
 
 /* The base canvas follows the shell color; `dark:` components remain
    class-controlled. */
@@ -6,10 +8,10 @@
 
 :root {
   color-scheme: light;
-  --color-canvas: #ffffff;
+  --color-canvas: var(--palette-bg);
   --app-base-font-size: 16px;
   --app-font-size: 16px;
-  --app-text-color: #000000;
+  --app-text-color: var(--palette-foreground);
 }
 
 @theme {
@@ -29,8 +31,8 @@
 
   /* App shell theming: chrome = full-screen workspace background;
      surface = content cards shown above it. */
-  --color-chrome: #ffffff;
-  --color-surface: #ffffff;
+  --color-chrome: var(--palette-bg);
+  --color-surface: var(--palette-surface);
 
   /* Every app font-size utility resolves to this single token. */
   --text-app: var(--app-font-size);
@@ -72,21 +74,12 @@ body {
   font-size: var(--app-font-size);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    color-scheme: dark;
-    --color-canvas: #000000;
-    --color-chrome: #000000;
-    --color-surface: #000000;
-  }
-}
-
 .dark {
   color-scheme: dark;
-  --color-canvas: #000000;
-  --color-chrome: #000000;
-  --color-surface: #000000;
-  --app-text-color: #ffffff;
+  --color-canvas: var(--palette-bg);
+  --color-chrome: var(--palette-bg);
+  --color-surface: var(--palette-surface);
+  --app-text-color: var(--palette-foreground);
 }
 
 body {
@@ -227,23 +220,41 @@ body {
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+
+  /* Visual generation palette: shared by every chat visual. */
+  --color-visual-1: var(--visual-1);
+  --color-visual-2: var(--visual-2);
+  --color-visual-3: var(--visual-3);
+  --color-visual-4: var(--visual-4);
+  --color-visual-5: var(--visual-5);
+  --color-visual-6: var(--visual-6);
+  --color-visual-surface: var(--visual-surface);
+  --color-visual-border: var(--visual-border);
+  --color-visual-foreground: var(--visual-foreground);
+  --color-visual-muted: var(--visual-muted);
+  --color-visual-subtle: var(--visual-subtle);
+  --color-visual-positive: var(--visual-positive);
+  --color-visual-negative: var(--visual-negative);
+  --color-visual-warning: var(--visual-warning);
+  --color-visual-info: var(--visual-info);
+  --color-visual-grid: var(--visual-grid);
 }
 
 :root {
-  --chart-1: oklch(0.585 0.233 277.117);
-  --chart-2: oklch(0.852 0.199 91.936);
-  --chart-3: oklch(0.459 0.156 302.679);
-  --chart-4: oklch(0.56 0.021 213.5);
-  --chart-5: oklch(0 0 0);
-  --chart-positive: oklch(0.696 0.17 162.48);
-  --chart-negative: oklch(0.637 0.237 25.331);
-  --chart-background: oklch(1 0 0);
-  --chart-foreground: oklch(0.145 0.004 285);
-  --chart-foreground-muted: oklch(0.55 0.014 260);
+  --chart-1: var(--palette-chart-1);
+  --chart-2: var(--palette-chart-2);
+  --chart-3: var(--palette-chart-3);
+  --chart-4: var(--palette-chart-4);
+  --chart-5: var(--palette-chart-5);
+  --chart-positive: var(--palette-chart-positive);
+  --chart-negative: var(--palette-chart-negative);
+  --chart-background: var(--palette-panel);
+  --chart-foreground: var(--palette-foreground);
+  --chart-foreground-muted: var(--palette-muted);
   --chart-line-primary: var(--chart-1);
   --chart-line-secondary: var(--chart-2);
   --chart-crosshair: oklch(0.4 0.1828 274.34);
-  --chart-grid: oklch(0.9 0 0);
+  --chart-grid: var(--palette-chart-grid);
   --chart-brush-border: var(--chart-grid);
   --chart-tooltip-background: var(--popover);
   --chart-tooltip-foreground: var(--popover-foreground);
@@ -265,21 +276,39 @@ body {
   --chart-marker-badge-foreground: oklch(0.84 0 0);
   --chart-segment-background: oklch(0.756 0 0 / 0.06);
   --chart-segment-line: oklch(0.5 0 0 / 0.25);
+
+  /* Visual generation aliases (duplicated in .dark so they re-resolve). */
+  --visual-1: var(--palette-visual-1);
+  --visual-2: var(--palette-visual-2);
+  --visual-3: var(--palette-visual-3);
+  --visual-4: var(--palette-visual-4);
+  --visual-5: var(--palette-visual-5);
+  --visual-6: var(--palette-visual-6);
+  --visual-surface: var(--palette-visual-surface);
+  --visual-border: var(--palette-visual-border);
+  --visual-foreground: var(--palette-visual-foreground);
+  --visual-muted: var(--palette-visual-muted);
+  --visual-subtle: var(--palette-visual-subtle);
+  --visual-positive: var(--palette-visual-positive);
+  --visual-negative: var(--palette-visual-negative);
+  --visual-warning: var(--palette-visual-warning);
+  --visual-info: var(--palette-visual-info);
+  --visual-grid: var(--palette-visual-grid);
 }
 
 .dark {
-  --chart-1: oklch(0.585 0.233 277.117);
-  --chart-2: oklch(0.852 0.199 91.936);
-  --chart-3: oklch(0.459 0.156 302.679);
-  --chart-4: oklch(0.56 0.021 213.5);
-  --chart-5: oklch(1 0 0);
-  --chart-positive: oklch(0.765 0.177 163.223);
-  --chart-negative: oklch(0.704 0.191 22.216);
-  --chart-background: oklch(0.145 0 0);
-  --chart-foreground: oklch(0.45 0 0);
-  --chart-foreground-muted: oklch(0.65 0.01 260);
+  --chart-1: var(--palette-chart-1);
+  --chart-2: var(--palette-chart-2);
+  --chart-3: var(--palette-chart-3);
+  --chart-4: var(--palette-chart-4);
+  --chart-5: var(--palette-chart-5);
+  --chart-positive: var(--palette-chart-positive);
+  --chart-negative: var(--palette-chart-negative);
+  --chart-background: var(--palette-panel);
+  --chart-foreground: var(--palette-foreground);
+  --chart-foreground-muted: var(--palette-muted);
   --chart-crosshair: oklch(0.45 0 0);
-  --chart-grid: oklch(0.25 0 0);
+  --chart-grid: var(--palette-chart-grid);
   --chart-brush-border: var(--chart-grid);
   --chart-marker-background: oklch(0.25 0.01 260);
   --chart-marker-border: oklch(0.4 0.01 260);
@@ -298,51 +327,47 @@ body {
   --chart-marker-badge-foreground: oklch(0.15 0 0);
   --chart-segment-background: oklch(0.41 0.0127 248.14 / 0.25);
   --chart-segment-line: oklch(1 0 0 / 0.25);
+
+  --visual-1: var(--palette-visual-1);
+  --visual-2: var(--palette-visual-2);
+  --visual-3: var(--palette-visual-3);
+  --visual-4: var(--palette-visual-4);
+  --visual-5: var(--palette-visual-5);
+  --visual-6: var(--palette-visual-6);
+  --visual-surface: var(--palette-visual-surface);
+  --visual-border: var(--palette-visual-border);
+  --visual-foreground: var(--palette-visual-foreground);
+  --visual-muted: var(--palette-visual-muted);
+  --visual-subtle: var(--palette-visual-subtle);
+  --visual-positive: var(--palette-visual-positive);
+  --visual-negative: var(--palette-visual-negative);
+  --visual-warning: var(--palette-visual-warning);
+  --visual-info: var(--palette-visual-info);
+  --visual-grid: var(--palette-visual-grid);
 }
 
 /* shadcn/ui theme tokens used by the generated UI primitives (button, card,
    input, field, label, separator) and the login screen. */
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
-}
-
-.dark {
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
+  --background: var(--palette-bg);
+  --foreground: var(--palette-foreground);
+  --card: var(--palette-panel);
+  --card-foreground: var(--palette-foreground);
+  --popover: var(--palette-panel);
+  --popover-foreground: var(--palette-foreground);
+  --primary: var(--palette-foreground);
+  --primary-foreground: var(--palette-bg);
+  --secondary: var(--palette-hover);
+  --secondary-foreground: var(--palette-foreground);
+  --muted: var(--palette-hover);
+  --muted-foreground: var(--palette-muted);
+  --accent: var(--palette-hover);
+  --accent-foreground: var(--palette-foreground);
+  --destructive: var(--palette-danger);
+  --border: var(--palette-border);
+  --input: var(--palette-input);
+  --ring: var(--palette-ring);
 }
 
 @theme inline {
@@ -364,6 +389,23 @@ body {
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-app-bg: var(--palette-bg);
+  --color-app-surface: var(--palette-surface);
+  --color-app-panel: var(--palette-panel);
+  --color-app-elevated: var(--palette-elevated);
+  --color-app-fg: var(--palette-foreground);
+  --color-app-muted: var(--palette-muted);
+  --color-app-subtle: var(--palette-subtle);
+  --color-app-border: var(--palette-border);
+  --color-app-input: var(--palette-input);
+  --color-app-hover: var(--palette-hover);
+  --color-app-active: var(--palette-active);
+  --color-app-ring: var(--palette-ring);
+  --color-app-accent: var(--palette-accent);
+  --color-app-accent-strong: var(--palette-accent-strong);
+  --color-app-accent-soft: var(--palette-accent-soft);
+  --color-app-accent-foreground: var(--palette-accent-foreground);
+  --color-app-danger: var(--palette-danger);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

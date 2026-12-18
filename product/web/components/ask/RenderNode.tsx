@@ -10,24 +10,45 @@ import ChartTooltip from "@/components/charts/tooltip/chart-tooltip";
 import BarYAxis from "@/components/charts/bar-y-axis";
 import RingChart from "@/components/charts/ring-chart";
 import Ring from "@/components/charts/ring";
-import { StatusBadge, type Tone } from "../shared/ui";
 import MarkdownText from "./MarkdownText";
 
+const VISUAL_SERIES = [
+  "var(--visual-1)",
+  "var(--visual-2)",
+  "var(--visual-3)",
+  "var(--visual-4)",
+  "var(--visual-5)",
+  "var(--visual-6)",
+] as const;
+
+const seriesColor = (index: number) =>
+  VISUAL_SERIES[index % VISUAL_SERIES.length];
+
 const TONE_TEXT: Record<UITone, string> = {
-  default: "text-slate-700 dark:text-zinc-300",
-  positive: "text-emerald-700 dark:text-emerald-400",
-  warning: "text-amber-700 dark:text-amber-400",
-  danger: "text-rose-700 dark:text-rose-400",
-  info: "text-sky-700 dark:text-sky-400",
+  default: "text-visual-foreground",
+  positive: "text-visual-positive",
+  warning: "text-visual-warning",
+  danger: "text-visual-negative",
+  info: "text-visual-info",
 };
 
-const TONE_BADGE: Record<UITone, Tone> = {
-  default: "slate",
-  positive: "emerald",
-  warning: "amber",
-  danger: "rose",
-  info: "sky",
+const TONE_BADGE: Record<UITone, string> = {
+  default: "text-visual-muted",
+  positive: "text-visual-positive",
+  warning: "text-visual-warning",
+  danger: "text-visual-negative",
+  info: "text-visual-info",
 };
+
+function VisualBadge({ label, tone }: { label: string; tone: UITone }) {
+  return (
+    <span
+      className={`inline-flex rounded bg-visual-grid px-2 py-0.5 text-app font-semibold ${TONE_BADGE[tone]}`}
+    >
+      {label}
+    </span>
+  );
+}
 
 const TEXT_SIZE = { xs: "text-xs", sm: "text-sm", base: "text-app" };
 
@@ -41,16 +62,19 @@ function BarChart({
   const max = Math.max(...data.map((d) => d.value), 1);
   return (
     <div className="space-y-2">
-      {data.map((point) => (
+      {data.map((point, index) => (
         <div key={point.label} className="flex items-center gap-3 text-xs">
-          <span className="w-36 shrink-0 truncate text-slate-600 dark:text-zinc-300">{point.label}</span>
-          <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-zinc-800">
+          <span className="w-36 shrink-0 truncate text-visual-muted">{point.label}</span>
+          <div className="h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-visual-grid">
             <div
-              className="h-full rounded-full bg-slate-900/80"
-              style={{ width: `${Math.max(2, (point.value / max) * 100)}%` }}
+              className="h-full rounded-full"
+              style={{
+                width: `${Math.max(2, (point.value / max) * 100)}%`,
+                background: seriesColor(index),
+              }}
             />
           </div>
-          <span className="w-14 shrink-0 text-right tabular-nums text-slate-500 dark:text-zinc-400">
+          <span className="w-14 shrink-0 text-right tabular-nums text-visual-muted">
             {point.value}
             {unit ? ` ${unit}` : ""}
           </span>
@@ -72,18 +96,18 @@ function VisualTable({
   const columns = Object.keys(data[0]).slice(0, 5);
   if (!columns.includes(valueKey)) columns[columns.length - 1] = valueKey;
   return (
-    <div className="overflow-hidden rounded-xl bg-slate-50 dark:bg-zinc-900">
+    <div className="overflow-hidden rounded-xl bg-visual-surface">
       <table className="w-full text-sm">
         <thead>
-          <tr className="text-left text-app font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+          <tr className="text-left text-app font-bold uppercase tracking-wider text-visual-subtle">
             {columns.map((column) => <th key={column} className="px-3 py-2">{column}</th>)}
           </tr>
         </thead>
         <tbody>
           {data.slice(0, 8).map((row, index) => (
-            <tr key={index} className="[&:not(:first-child)]:border-t border-slate-100 dark:border-white/10">
+            <tr key={index} className="[&:not(:first-child)]:border-t border-visual-border">
               {columns.map((column) => (
-                <td key={column} className="px-3 py-2 text-xs text-slate-600 dark:text-zinc-300">{String(row[column] ?? "—")}</td>
+                <td key={column} className="px-3 py-2 text-xs text-visual-muted">{String(row[column] ?? "—")}</td>
               ))}
             </tr>
           ))}
@@ -118,8 +142,8 @@ function VisualNode({
   if (capability === "area_chart") {
     return (
       <AreaChart aspectRatio={aspect} data={points} xDataKey={labelKey} margin={margin}>
-        <Grid horizontal vertical={false} />
-        <Area dataKey={valueKey} fill="var(--chart-1)" fillOpacity={0.6} gradientToOpacity={0.2} strokeWidth={3} />
+        <Grid horizontal vertical={false} stroke="var(--visual-grid)" />
+        <Area dataKey={valueKey} fill="var(--visual-1)" fillOpacity={0.6} gradientToOpacity={0.2} strokeWidth={3} />
         <ChartTooltip />
       </AreaChart>
     );
@@ -127,8 +151,8 @@ function VisualNode({
   if (capability === "line_chart" || capability === "live_line_chart" || capability === "sparkline") {
     return (
       <BklitLineChart aspectRatio={aspect} data={points} xDataKey={labelKey} margin={margin}>
-        <Grid horizontal vertical={false} />
-        <Line dataKey={valueKey} showMarkers stroke="var(--chart-2)" strokeWidth={3} />
+        <Grid horizontal vertical={false} stroke="var(--visual-grid)" />
+        <Line dataKey={valueKey} showMarkers stroke="var(--visual-1)" strokeWidth={3} />
         <ChartTooltip />
       </BklitLineChart>
     );
@@ -151,10 +175,10 @@ function VisualNode({
         orientation="horizontal"
         margin={{ ...margin, left: labelWidth, right: 64 }}
       >
-        <Grid horizontal vertical={false} />
+        <Grid horizontal vertical={false} stroke="var(--visual-grid)" />
         <Bar
           dataKey={valueKey}
-          fill="var(--chart-1)"
+          fill="var(--visual-1)"
           lineCap="round"
           showValue
         />
@@ -172,7 +196,13 @@ function VisualNode({
           value: Number(point[valueKey]),
           maxValue,
         }))}>
-          {points.map((point, index) => <Ring key={String(point[labelKey])} index={index} />)}
+          {points.map((point, index) => (
+            <Ring
+              key={String(point[labelKey])}
+              index={index}
+              color={seriesColor(index)}
+            />
+          ))}
         </RingChart>
       </div>
     );
@@ -180,7 +210,7 @@ function VisualNode({
 
   return (
     <div className="space-y-2">
-      <StatusBadge label={capability.replace(/_/g, " ")} tone="sky" />
+      <VisualBadge label={capability.replace(/_/g, " ")} tone="info" />
       <BarChart
         data={points.map((point) => ({
           label: String(point[labelKey]),
@@ -229,9 +259,9 @@ export default function RenderNode({
 
     case "Card":
       return (
-        <div className="rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-white/10">
+        <div className="rounded-2xl bg-visual-surface ring-1 ring-visual-border">
           {node.title && (
-            <div className="border-b border-slate-100 px-4 py-2.5 text-xs font-bold text-slate-800 dark:border-white/10 dark:text-zinc-100">
+            <div className="border-b border-visual-border px-4 py-2.5 text-xs font-bold text-visual-foreground">
               {node.title}
             </div>
           )}
@@ -247,7 +277,7 @@ export default function RenderNode({
       return (
         <div
           className={`${TEXT_SIZE[node.size ?? "base"]} ${
-            node.tone ? TONE_TEXT[node.tone] : "text-black dark:text-white"
+            node.tone ? TONE_TEXT[node.tone] : "text-visual-foreground"
           }`}
         >
           <MarkdownText content={node.content} />
@@ -256,14 +286,14 @@ export default function RenderNode({
 
     case "Metric":
       return (
-        <div className="rounded-2xl bg-slate-50 p-4 dark:bg-zinc-900">
-          <div className="text-app font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+        <div className="rounded-2xl bg-visual-surface p-4">
+          <div className="text-app font-bold uppercase tracking-wider text-visual-subtle">
             {node.label}
           </div>
           <div className="mt-1 flex items-center gap-2">
-            <span className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-white">{node.value}</span>
+            <span className="text-xl font-extrabold tabular-nums text-visual-foreground">{node.value}</span>
             {node.delta && (
-              <StatusBadge label={node.delta} tone={TONE_BADGE[node.tone ?? "default"]} />
+              <VisualBadge label={node.delta} tone={node.tone ?? "default"} />
             )}
           </div>
         </div>
@@ -271,14 +301,14 @@ export default function RenderNode({
 
     case "List":
       return (
-        <ul className="overflow-hidden rounded-xl bg-slate-50 dark:bg-zinc-900">
+        <ul className="overflow-hidden rounded-xl bg-visual-surface">
           {node.items.map((entry, index) => (
             <li
               key={`${entry.title}-${index}`}
-              className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm [&:not(:first-child)]:border-t border-slate-100 dark:border-white/10"
+              className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm [&:not(:first-child)]:border-t border-visual-border"
             >
-              <span className="truncate font-medium text-slate-800 dark:text-zinc-100">{entry.title}</span>
-              {entry.detail && <span className="shrink-0 text-xs text-slate-500 dark:text-zinc-400">{entry.detail}</span>}
+              <span className="truncate font-medium text-visual-foreground">{entry.title}</span>
+              {entry.detail && <span className="shrink-0 text-xs text-visual-muted">{entry.detail}</span>}
             </li>
           ))}
         </ul>
@@ -288,12 +318,12 @@ export default function RenderNode({
       return (
         <div>
           {node.title && (
-            <div className="px-1 pb-2 text-xs font-bold text-slate-800">{node.title}</div>
+            <div className="px-1 pb-2 text-xs font-bold text-visual-foreground">{node.title}</div>
           )}
-          <div className="overflow-hidden rounded-xl bg-slate-50">
+          <div className="overflow-hidden rounded-xl bg-visual-surface">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-app font-bold uppercase tracking-wider text-slate-400">
+                <tr className="text-left text-app font-bold uppercase tracking-wider text-visual-subtle">
                   {node.columns.map((column) => (
                     <th key={column} className="px-3 py-2">
                       {column}
@@ -303,9 +333,9 @@ export default function RenderNode({
               </thead>
               <tbody>
                 {node.rows.map((row, rowIndex) => (
-                  <tr key={rowIndex} className="border-t border-slate-200/70">
+                  <tr key={rowIndex} className="border-t border-visual-border">
                     {row.map((cell, cellIndex) => (
-                      <td key={cellIndex} className="px-3 py-2 text-slate-600">
+                      <td key={cellIndex} className="px-3 py-2 text-visual-muted">
                         {cell}
                       </td>
                     ))}
@@ -321,7 +351,7 @@ export default function RenderNode({
       return (
         <div>
           {node.title && (
-            <div className="px-1 pb-2 text-xs font-bold text-slate-800">{node.title}</div>
+            <div className="px-1 pb-2 text-xs font-bold text-visual-foreground">{node.title}</div>
           )}
           <BarChart data={node.data} unit={node.unit} />
         </div>
@@ -331,7 +361,7 @@ export default function RenderNode({
       return (
         <div>
           {node.title && (
-            <div className="px-1 pb-2 text-xs font-bold text-slate-800">{node.title}</div>
+            <div className="px-1 pb-2 text-xs font-bold text-visual-foreground">{node.title}</div>
           )}
           <VisualNode
             capability={node.capability}
@@ -343,7 +373,7 @@ export default function RenderNode({
       );
 
     case "Badge":
-      return <StatusBadge label={node.label} tone={TONE_BADGE[node.tone ?? "default"]} />;
+      return <VisualBadge label={node.label} tone={node.tone ?? "default"} />;
 
     case "Button":
       return (
@@ -352,8 +382,8 @@ export default function RenderNode({
           onClick={() => onAction?.(node.action ?? node.label, node.label)}
           className={
             node.variant === "secondary"
-              ? "inline-flex h-9 items-center rounded-full border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
-              : "inline-flex h-9 items-center rounded-full bg-slate-900 px-4 text-xs font-semibold text-white transition-colors hover:bg-slate-700"
+              ? "inline-flex h-9 items-center rounded-full border border-visual-border bg-visual-surface px-4 text-xs font-semibold text-visual-foreground transition-colors hover:bg-app-hover"
+              : "inline-flex h-9 items-center rounded-full bg-app-accent px-4 text-xs font-semibold text-app-accent-foreground transition-colors hover:bg-app-accent-strong"
           }
         >
           {node.label}
@@ -361,11 +391,11 @@ export default function RenderNode({
       );
 
     case "Divider":
-      return <hr className="border-slate-200" />;
+      return <hr className="border-visual-border" />;
 
     default:
       return (
-        <p className="text-sm text-slate-400">Unsupported component — skipped.</p>
+        <p className="text-sm text-visual-subtle">Unsupported component — skipped.</p>
       );
   }
 }

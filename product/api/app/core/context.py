@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from collections.abc import Iterable
 
 from fastapi import HTTPException, status
 
@@ -21,6 +22,7 @@ class RequestContext:
     restaurant_ids: frozenset[int]
     roles: frozenset[str]
     request_id: str
+    permissions: frozenset[str] = frozenset()
 
     def has_role(self, *roles: str) -> bool:
         return bool(self.roles.intersection(roles))
@@ -30,6 +32,19 @@ class RequestContext:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The authenticated user does not have the required role",
+            )
+
+    def has_permission(self, *permissions: str) -> bool:
+        return all(permission in self.permissions for permission in permissions)
+
+    def has_any_permission(self, permissions: Iterable[str]) -> bool:
+        return bool(self.permissions.intersection(permissions))
+
+    def require_permission(self, *permissions: str) -> None:
+        if not self.has_permission(*permissions):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The authenticated user does not have the required permission",
             )
 
 

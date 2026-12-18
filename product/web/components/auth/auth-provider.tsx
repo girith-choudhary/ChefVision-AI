@@ -10,7 +10,13 @@ import {
 } from "react";
 
 import { apiRequest } from "@/lib/api";
-import { readToken, UNAUTHORIZED_EVENT, writeToken } from "@/lib/auth";
+import {
+  readToken,
+  readUser,
+  UNAUTHORIZED_EVENT,
+  writeToken,
+  writeUser,
+} from "@/lib/auth";
 
 export type AuthUser = {
   id: number;
@@ -27,7 +33,7 @@ type AuthContextValue = {
   user: AuthUser | null;
   login: (username: string, password: string) => Promise<void>;
   signup: (username: string, password: string, restaurantId: number) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -67,10 +73,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setToken(readToken());
+    setUser(readUser<AuthUser>());
     setReady(true);
 
     const onUnauthorized = () => {
       writeToken(null);
+      writeUser(null);
       setToken(null);
       setUser(null);
     };
@@ -82,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (mode: "login" | "signup", username: string, password: string, restaurantId?: number) => {
       const payload = await submitCredentials(mode, username, password, restaurantId);
       writeToken(payload.access_token);
+      writeUser(payload.user);
       setToken(payload.access_token);
       setUser(payload.user);
     },
@@ -97,8 +106,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authenticate("signup", username, password, restaurantId),
     [authenticate],
   );
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    const response = await apiRequest("/auth/logout", { method: "POST" });
+    if (!response.ok && response.status !== 401) {
+      let message = `Log out failed (${response.status})`;
+      try {
+        const payload = (await response.json()) as { detail?: unknown };
+        if (typeof payload.detail === "string") message = payload.detail;
+      } catch {}
+      throw new Error(message);
+    }
     writeToken(null);
+    writeUser(null);
     setToken(null);
     setUser(null);
   }, []);

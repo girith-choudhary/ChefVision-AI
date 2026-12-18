@@ -11,6 +11,13 @@ import jwt
 
 from app.core.config import settings
 
+
+def permission_keys() -> list[str]:
+    from app.core.route_policies import catalog_for_app
+    from app.main import app
+
+    return sorted(catalog_for_app(app))
+
 TEST_EXTERNAL_USER_ID = "pytest-suite-user"
 TEST_USER_EMAIL = "pytest-suite-user@example.invalid"
 
@@ -46,6 +53,22 @@ async def _ensure_identity(restaurant_id: int) -> int:
             "ON CONFLICT (user_id, restaurant_id) DO NOTHING",
             user_id,
             restaurant_id,
+        )
+        membership_id = await connection.fetchval(
+            "SELECT id FROM restaurant_memberships WHERE user_id = $1 AND restaurant_id = $2",
+            user_id,
+            restaurant_id,
+        )
+        await connection.execute(
+            "INSERT INTO membership_permissions "
+            "(restaurant_id, membership_id, permission_key, effect, granted_by) "
+            "SELECT $1, $2, permission_key, 'allow', $3 "
+            "FROM unnest($4::text[]) AS permission_key "
+            "ON CONFLICT (membership_id, permission_key) DO NOTHING",
+            restaurant_id,
+            membership_id,
+            user_id,
+            permission_keys(),
         )
         return user_id
     finally:

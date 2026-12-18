@@ -6,7 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.auth import get_request_context
 from app.core.config import settings
 from app.core.db import engine
+from app.core.route_policies import catalog_for_app
 from app.services import assistant, data
+from app.services.access import models as access_models  # noqa: F401 — registers tables
+from app.services.access.bootstrap import bootstrap_access
+from app.services.access.router import router as access_router
 from app.services.agents import models as agents_models  # noqa: F401 — registers tables
 from app.services.agents.core.rabbitmq import start_consumer, stop_consumer
 from app.services.agents.core.redis_runtime import close_redis, connect_redis, get_redis
@@ -15,6 +19,12 @@ from app.services.agents.core.worker import start_worker as start_redis_worker
 from app.services.agents.core.worker import stop_worker as stop_redis_worker
 from app.services.agents.router import router as agents_router
 from app.services.assistant.router import router as assistant_router
+from app.services.checklists import models as checklists_models  # noqa: F401 — registers tables
+from app.services.checklists.router import router as checklists_router
+from app.services.checklists.scheduler import (
+    start_scheduler as start_checklists_scheduler,
+    stop_scheduler as stop_checklists_scheduler,
+)
 from app.services.assistant.live_router import router as live_segmentation_router
 from app.services.auth.router import router as auth_router
 from app.services.data.router import router as data_router
@@ -31,6 +41,9 @@ from app.services.traces.router import router as traces_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await bootstrap_access(sorted(catalog_for_app(app)))
+    if settings.checklists_scheduler_enabled:
+        await start_checklists_scheduler()
     if settings.agents_runtime_enabled:
         await connect_redis()
         await start_redis_worker()
@@ -44,6 +57,8 @@ async def lifespan(app: FastAPI):
             await start_scheduler()
 
     yield
+    if settings.checklists_scheduler_enabled:
+        await stop_checklists_scheduler()
     if settings.agents_runtime_enabled:
         await stop_scheduler()
         await stop_consumer()
@@ -68,6 +83,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router, prefix="/auth")
+app.include_router(access_router, prefix="/access", dependencies=[Depends(get_request_context)])
 app.include_router(inventory_router, prefix="/inventory", dependencies=[Depends(get_request_context)])
 app.include_router(data_router, prefix="/data", dependencies=[Depends(get_request_context)])
 app.include_router(assistant_router, prefix="/assistant", dependencies=[Depends(get_request_context)])
@@ -83,6 +99,7 @@ app.include_router(forecasting_router, prefix="/forecasting", dependencies=[Depe
 from app.services.timesheet.router import router as timesheet_router
 from app.services.timesheet import models as timesheet_models  # noqa: F401 — registers tables
 app.include_router(timesheet_router, prefix="/timesheet", dependencies=[Depends(get_request_context)])
+app.include_router(checklists_router, prefix="/checklists", dependencies=[Depends(get_request_context)])
 app.include_router(system_router, prefix="/system", dependencies=[Depends(get_request_context)])
 app.include_router(traces_router, dependencies=[Depends(get_request_context)])
 app.include_router(agents_router, prefix="/agents", dependencies=[Depends(get_request_context)])

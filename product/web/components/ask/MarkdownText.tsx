@@ -12,17 +12,17 @@ export default function MarkdownText({ content }: { content: string }) {
         ul: ({ children }) => <ul className="list-disc space-y-1 pl-5">{children}</ul>,
         ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5">{children}</ol>,
         li: ({ children }) => <li className="leading-6">{children}</li>,
-        strong: ({ children }) => <strong className="font-normal text-black dark:text-white">{children}</strong>,
+        strong: ({ children }) => <strong className="font-normal text-visual-foreground">{children}</strong>,
         a: ({ children, href }) => (
-          <a className="font-normal text-black underline dark:text-white" href={href} rel="noreferrer" target="_blank">
+          <a className="font-normal text-visual-foreground underline" href={href} rel="noreferrer" target="_blank">
             {children}
           </a>
         ),
         code: ({ children }) => (
-          <code className="text-app rounded bg-slate-100 px-1 py-0.5 font-normal text-black dark:bg-zinc-800 dark:text-white">{children}</code>
+          <code className="text-app rounded bg-visual-surface px-1 py-0.5 font-normal text-visual-foreground">{children}</code>
         ),
         pre: ({ children }) => (
-          <pre className="text-app overflow-x-auto rounded-lg bg-slate-100 p-3 font-normal leading-6 text-black dark:bg-zinc-800 dark:text-white">
+          <pre className="text-app overflow-x-auto rounded-lg bg-visual-surface p-3 font-normal leading-6 text-visual-foreground">
             {children}
           </pre>
         ),
@@ -32,9 +32,9 @@ export default function MarkdownText({ content }: { content: string }) {
           </div>
         ),
         th: ({ children }) => (
-          <th className="border border-slate-200 bg-slate-50 px-2 py-1.5 text-left font-normal text-black dark:border-white/10 dark:bg-zinc-900 dark:text-white">{children}</th>
+          <th className="border border-visual-border bg-visual-surface px-2 py-1.5 text-left font-normal text-visual-foreground">{children}</th>
         ),
-        td: ({ children }) => <td className="border border-slate-200 px-2 py-1.5 font-normal text-black dark:border-white/10 dark:text-zinc-200">{children}</td>,
+        td: ({ children }) => <td className="border border-visual-border px-2 py-1.5 font-normal text-visual-muted">{children}</td>,
       }}
     >
       {content}

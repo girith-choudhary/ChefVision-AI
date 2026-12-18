@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 
 import ChecklistPage from "../inventory/ChecklistPage";
+import ChecklistsPage from "../checklists/ChecklistsPage";
 import InventoryPage from "../inventory/InventoryPage";
 import AccountingPage from "../accounting/AccountingPage";
 import ItemsPage from "../menu/ItemsPage";
@@ -11,6 +12,7 @@ import ObservabilityPage from "../data/ObservabilityPage";
 import EnginePage from "../data/engine/EnginePage";
 import UsersPage from "../settings/UsersPage";
 import PermissionsPage from "../settings/PermissionsPage";
+import SettingsPage from "../settings/SettingsPage";
 import type { WorkspacePickerOption } from "../shared/workspace-picker";
 import AgentsPage from "../agents/AgentsPage";
 
@@ -19,6 +21,7 @@ export type NavId =
   | "agents"
   | "inventory"
   | "inventory.checklist"
+  | "checklists"
   | "accounting"
   | "menu.items"
   | "menu.cost"
@@ -27,6 +30,7 @@ export type NavId =
   | "data.traces"
   | "data.uptime"
   | "data.engine"
+  | "settings"
   | "settings.users"
   | "settings.permissions";
 
@@ -39,6 +43,7 @@ export const navGroups: Array<{ id: NavId; label: string; items: SectionItem[] }
     items: [
       { id: "inventory", label: "Inventory" },
       { id: "inventory.checklist", label: "Checklist" },
+      { id: "checklists", label: "Checklists" },
     ],
   },
   {
@@ -86,6 +91,7 @@ export const pageComponents: Record<NavId, ComponentType<Record<string, unknown>
   agents: AgentsPage,
   inventory: InventoryPage,
   "inventory.checklist": ChecklistPage,
+  checklists: ChecklistsPage,
   accounting: AccountingPage,
   "menu.items": ItemsPage,
   "menu.cost": CostPage,
@@ -94,6 +100,7 @@ export const pageComponents: Record<NavId, ComponentType<Record<string, unknown>
   "data.traces": ObservabilityPage,
   "data.uptime": ObservabilityPage,
   "data.engine": EnginePage,
+  settings: SettingsPage,
   "settings.users": UsersPage,
   "settings.permissions": PermissionsPage,
 };
@@ -103,7 +110,9 @@ export const workspaceOptions: WorkspacePickerOption[] = [
   { value: "all", label: "All", group: "Workspace" },
   { value: "agents", label: "Agents", group: "Workspace" },
   { value: "inventory", label: "Inventory", group: "Workspace" },
+  { value: "checklists", label: "Checklists", group: "Workspace" },
   { value: "accounting", label: "Accounting", group: "Workspace" },
   { value: "menu.items", label: "Menu", group: "Workspace" },
   { value: "data.traces", label: "Traces", group: "Data" },
+  { value: "settings", label: "Settings", group: "Settings" },
 ];

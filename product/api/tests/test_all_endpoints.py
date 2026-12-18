@@ -79,6 +79,21 @@ def ensure_restaurant():
     return asyncio.run(read_or_create_restaurant())
 
 
+async def _primary_keys(connection):
+    rows = await connection.fetch(
+        "SELECT c.relname, a.attname AS key_name, "
+        "pg_catalog.format_type(a.atttypid, a.atttypmod) AS key_type "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary "
+        "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0] "
+        "WHERE n.nspname = 'public' AND c.relkind = 'r' AND i.indnatts = 1"
+    )
+    return (
+        {row["relname"]: row["key_name"] for row in rows},
+        {row["relname"]: row["key_type"] for row in rows},
+    )
+
+
 async def snapshot_database():
     connection = await asyncpg.connect(**database_settings())
     try:
@@ -89,10 +104,14 @@ async def snapshot_database():
                 "WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY relname"
             )
         ]
+        key_columns, _ = await _primary_keys(connection)
         snapshot = {}
         for table in tables:
+            key = key_columns.get(table)
+            if key is None:
+                continue
             rows = await connection.fetch(f'SELECT * FROM public."{table}"')
-            snapshot[table] = {row["id"]: dict(row) for row in rows}
+            snapshot[table] = {row[key]: dict(row) for row in rows}
         return snapshot
     finally:
         await connection.close()
@@ -128,15 +147,7 @@ async def restore_database(snapshot):
             ):
                 foreign_children[row["parent"]].add(row["child"])
 
-            key_types = {
-                row["relname"]: row["key_type"] for row in await connection.fetch(
-                    "SELECT c.relname, pg_catalog.format_type(a.atttypid, a.atttypmod) AS key_type "
-                    "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                    "JOIN pg_index i ON i.indrelid = c.oid AND i.indisprimary "
-                    "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = i.indkey[0] "
-                    "WHERE n.nspname = 'public' AND c.relkind = 'r'"
-                )
-            }
+            key_columns, key_types = await _primary_keys(connection)
 
             deletion_order = []
             remaining = set(snapshot)
@@ -152,24 +163,25 @@ async def restore_database(snapshot):
                     remaining.remove(table)
 
             for table in deletion_order:
+                key = key_columns[table]
                 before = snapshot[table]
                 current_rows = await connection.fetch(f'SELECT * FROM public."{table}"')
-                current = {row["id"]: dict(row) for row in current_rows}
+                current = {row[key]: dict(row) for row in current_rows}
                 new_ids = [row_id for row_id in current if row_id not in before]
                 if new_ids:
                     await connection.execute(
-                        f'DELETE FROM public."{table}" WHERE id = ANY($1::{key_types[table]}[])',
+                        f'DELETE FROM public."{table}" WHERE "{key}" = ANY($1::{key_types[table]}[])',
                         new_ids,
                     )
                 for row_id, original in before.items():
                     if row_id in current and current[row_id] != original:
-                        columns = [column for column in original if column != "id"]
+                        columns = [column for column in original if column != key]
                         assignments = ", ".join(
                             f"{column} = ${index + 2}" for index, column in enumerate(columns)
                         )
                         values = [row_id, *(original[column] for column in columns)]
                         await connection.execute(
-                            f'UPDATE public."{table}" SET {assignments} WHERE id = $1', *values
+                            f'UPDATE public."{table}" SET {assignments} WHERE "{key}" = $1', *values
                         )
 
             audit_rows = await connection.fetch("SELECT id FROM audit_log")

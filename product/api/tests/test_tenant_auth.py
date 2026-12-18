@@ -9,6 +9,7 @@ import jwt
 from fastapi.testclient import TestClient
 
 from app.main import app
+from tests.auth_support import permission_keys
 
 
 def _database_settings():
@@ -40,11 +41,21 @@ async def _create_tenant_fixture(external_id: str):
             f"{external_id}@example.test",
         )
         for restaurant_id in restaurant_ids:
-            await connection.execute(
+            membership_id = await connection.fetchval(
                 "INSERT INTO restaurant_memberships (user_id, restaurant_id, role) "
-                "VALUES ($1, $2, 'manager')",
+                "VALUES ($1, $2, 'manager') RETURNING id",
                 user_id,
                 restaurant_id,
+            )
+            await connection.execute(
+                "INSERT INTO membership_permissions "
+                "(restaurant_id, membership_id, permission_key, effect, granted_by) "
+                "SELECT $1, $2, permission_key, 'allow', $3 "
+                "FROM unnest($4::text[]) AS permission_key",
+                restaurant_id,
+                membership_id,
+                user_id,
+                permission_keys(),
             )
         return user_id, restaurant_ids
     finally:

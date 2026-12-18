@@ -30,6 +30,8 @@ from app.core.db import Base
 
 MODEL_MODULES = (
     "app.services.accounting.models",
+    "app.services.access.models",
+    "app.services.checklists.models",
     "app.services.agents.models",
     "app.services.inventory.models",
     "app.services.menu.models",
@@ -37,6 +39,8 @@ MODEL_MODULES = (
     "app.services.traces.models",
 )
 DEFAULT_BASELINE = Path(__file__).resolve().parents[1] / "infra" / "schema_drift_baseline.json"
+# Infrastructure tables owned by the migration tooling, not the app schema.
+IGNORED_TABLES = {"schema_migrations"}
 CREATE_TABLE = re.compile(
     r"CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+[\"']?([a-zA-Z_][a-zA-Z0-9_]*)",
     re.IGNORECASE,
@@ -117,7 +121,7 @@ async def inspect_database(database_url: str) -> dict:
 
 def detect_drift(database: dict, sql_dir: Path) -> dict:
     orm_tables = set(Base.metadata.tables)
-    live_tables = database["tables"]
+    live_tables = database["tables"] - IGNORED_TABLES
     migrated_tables = migration_tables(sql_dir)
 
     column_omissions = {}
@@ -130,7 +134,7 @@ def detect_drift(database: dict, sql_dir: Path) -> dict:
         if orm_columns - live_columns:
             column_extras[table] = sorted(orm_columns - live_columns)
 
-    tenant_tables = set(database["tenant_columns"])
+    tenant_tables = set(database["tenant_columns"]) - IGNORED_TABLES
     return {
         "live_only_tables": sorted(live_tables - orm_tables),
         "orm_only_tables": sorted(orm_tables - live_tables),

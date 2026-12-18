@@ -5,6 +5,7 @@ export const routeSegmentsByNavId: Record<NavId, string> = {
   agents: "agents",
   inventory: "inventory",
   "inventory.checklist": "inventory-checklist",
+  checklists: "checklists",
   accounting: "accounting",
   "menu.items": "menu-items",
   "menu.cost": "menu-cost",
@@ -13,6 +14,7 @@ export const routeSegmentsByNavId: Record<NavId, string> = {
   "data.traces": "traces",
   "data.uptime": "uptime",
   "data.engine": "engine",
+  settings: "settings",
   "settings.users": "users",
   "settings.permissions": "permissions",
 };

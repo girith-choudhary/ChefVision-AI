@@ -138,13 +138,16 @@ async def stock_variance(session: AsyncSession) -> list[dict]:
         """
         SELECT ic.restaurant_id, r.name AS restaurant_name, ic.count_number,
                ic.counted_at::date AS business_date, it.name AS item_name,
-               icl.system_quantity, icl.counted_quantity, icl.variance
+               icl.system_quantity, icl.counted_quantity,
+               (icl.counted_quantity - icl.system_quantity) AS variance
         FROM inventory_count_lines icl
         JOIN inventory_counts ic ON ic.id = icl.inventory_count_id
         JOIN restaurants r ON r.id = ic.restaurant_id
         JOIN items it ON it.id = icl.item_id
-        WHERE icl.variance <> 0 AND ic.restaurant_id = :restaurant_id
-        ORDER BY ic.counted_at DESC NULLS LAST, icl.variance
+        WHERE (icl.counted_quantity - icl.system_quantity) <> 0
+          AND ic.restaurant_id = :restaurant_id
+        ORDER BY ic.counted_at DESC NULLS LAST,
+                 (icl.counted_quantity - icl.system_quantity)
         """,
     )
 
@@ -235,8 +238,11 @@ async def operational_health_scores(session: AsyncSession) -> list[dict]:
             WHERE it.transaction_type = 'waste'
             GROUP BY it.restaurant_id
         ), variance AS (
-            SELECT ic.restaurant_id, SUM(ABS(icl.variance)) AS variance_units,
-                   COUNT(*) FILTER (WHERE icl.variance <> 0) AS variance_lines
+            SELECT ic.restaurant_id,
+                   SUM(ABS(icl.counted_quantity - icl.system_quantity)) AS variance_units,
+                   COUNT(*) FILTER (
+                       WHERE (icl.counted_quantity - icl.system_quantity) <> 0
+                   ) AS variance_lines
             FROM inventory_count_lines icl
             JOIN inventory_counts ic ON ic.id = icl.inventory_count_id
             GROUP BY ic.restaurant_id
@@ -479,7 +485,8 @@ async def discrepancies_and_waste(
         session,
         f"""
         WITH variance AS (
-            SELECT ic.restaurant_id, icl.item_id, SUM(icl.variance) AS variance_quantity
+            SELECT ic.restaurant_id, icl.item_id,
+                   SUM(icl.counted_quantity - icl.system_quantity) AS variance_quantity
             FROM inventory_count_lines icl
             JOIN inventory_counts ic ON ic.id = icl.inventory_count_id
             WHERE ic.counted_at::date BETWEEN :start_date AND :end_date

@@ -92,10 +92,16 @@ components directly.
 
 ## Project conventions
 
-- **Theming:** shell colors come from CSS variables in `app/globals.css` →
-  `--color-chrome` (base layer: sidebar, top bar, gaps) and `--color-surface` (content
-  card). Use the generated `bg-chrome` / `bg-surface` utilities — never hardcode shell
-  background colors. Change the two variables to re-theme.
+- **Theming:** every color comes from the palette in `web/styles/`.
+  - `styles/light/palette.css` and `styles/dark/palette.css` are the only place
+    color values are defined (`--palette-*`).
+  - `app/globals.css` maps them to semantic Tailwind utilities
+    (`bg-app-bg`, `bg-app-panel`, `text-app-fg`, `text-app-muted`,
+    `border-app-border`, `bg-app-hover`, `text-app-accent`, …), to the shadcn tokens
+    (`--background`, `--card`, `--primary`, `--ring`, …), and to the chart tokens.
+  - Use the semantic utilities or shadcn primitives. Never hardcode a hex/rgb/oklch
+    value or a raw palette class (`slate-*`, `zinc-*`, `blue-*`, `emerald-*`) in a
+    component.
 - **Fonts:** Inter (body) and Plus Jakarta Sans (`font-display`) — already wired in
   `app/layout.tsx`.
 - **Icons:** lucide-react only (`Search`, `Bell`, etc.).
@@ -103,3 +109,7 @@ components directly.
   `components/kokonutui/` / `components/bklit/` by default — keep that layout; app
   screens stay in `components/pages/<area>/`.
 - **Styling:** Tailwind v4 utility classes; the `cn()` helper for conditional classes.
+- **Scope:** build only what was asked. Components should be minimal, not verbose:
+  no speculative props or variants, no extra abstractions, dead code, comments, or
+  unrequested UI and copy. Prefer the smallest implementation that fits the
+  existing patterns.

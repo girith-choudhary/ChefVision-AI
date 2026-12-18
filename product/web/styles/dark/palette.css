@@ -1,0 +1,55 @@
+/* Dark palette: the single source of truth for dark-mode colors. */
+.dark {
+  /* Surfaces */
+  --palette-bg: #000000;
+  --palette-surface: #000000;
+  --palette-panel: #18181b;
+  --palette-elevated: #27272a;
+
+  /* Text */
+  --palette-foreground: #fafafa;
+  --palette-muted: #a1a1aa;
+  --palette-subtle: #71717a;
+
+  /* Lines and states */
+  --palette-border: rgb(255 255 255 / 0.1);
+  --palette-input: rgb(255 255 255 / 0.15);
+  --palette-hover: rgb(255 255 255 / 0.08);
+  --palette-active: rgb(255 255 255 / 0.12);
+  --palette-ring: #71717a;
+
+  /* Brand */
+  --palette-accent: #10b981;
+  --palette-accent-strong: #34d399;
+  --palette-accent-soft: rgb(16 185 129 / 0.12);
+  --palette-accent-foreground: #000000;
+  --palette-danger: #f87171;
+
+  /* Data visualization */
+  --palette-chart-1: #34d399;
+  --palette-chart-2: #2dd4bf;
+  --palette-chart-3: #a3e635;
+  --palette-chart-4: #fbbf24;
+  --palette-chart-5: #a1a1aa;
+  --palette-chart-positive: #34d399;
+  --palette-chart-negative: #f87171;
+  --palette-chart-grid: rgb(255 255 255 / 0.12);
+
+  /* Visual generation (chat): every generated visual, not only charts. */
+  --palette-visual-1: #34d399;
+  --palette-visual-2: #2dd4bf;
+  --palette-visual-3: #a3e635;
+  --palette-visual-4: #fbbf24;
+  --palette-visual-5: #818cf8;
+  --palette-visual-6: #a1a1aa;
+  --palette-visual-surface: #18181b;
+  --palette-visual-border: rgb(255 255 255 / 0.1);
+  --palette-visual-foreground: #fafafa;
+  --palette-visual-muted: #a1a1aa;
+  --palette-visual-subtle: #71717a;
+  --palette-visual-positive: #34d399;
+  --palette-visual-negative: #f87171;
+  --palette-visual-warning: #fbbf24;
+  --palette-visual-info: #38bdf8;
+  --palette-visual-grid: rgb(255 255 255 / 0.12);
+}

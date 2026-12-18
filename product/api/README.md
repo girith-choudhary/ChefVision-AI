@@ -31,6 +31,23 @@ Docs at http://localhost:8000/docs · Health at /health
 | /timesheet   | timesheet  | clock, schedule (planned)               |
 | /agents      | agents     | background jobs, schedules, event agents |
 
+## Schema migrations
+
+Schema changes live in `infra/sql/` as numbered SQL files and are applied by
+`scripts/apply_migrations.py`, which records each file in the
+`schema_migrations` table so re-runs are safe. Seed files are skipped unless
+`--include-seed` is passed.
+
+```bash
+python scripts/apply_migrations.py             # apply pending migrations
+python scripts/apply_migrations.py --baseline  # adopt an existing database once
+python scripts/check_schema_drift.py           # ORM/migrations vs live schema
+python scripts/audit_raw_sql.py                # raw SQL columns vs live schema
+```
+
+CI (`.github/workflows/api-schema.yml`) builds a fresh Postgres from the
+migrations and fails on new drift or on raw SQL that references missing columns.
+
 ## Live segmentation
 
 SAM 3.1 can segment camera frames for the restaurant or store room. The upload

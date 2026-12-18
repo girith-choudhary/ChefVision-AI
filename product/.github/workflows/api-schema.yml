@@ -1,0 +1,38 @@
+name: API schema
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: chefvision
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/chefvision
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: pip install -r api/requirements.txt
+      - name: Apply migrations
+        run: python api/scripts/apply_migrations.py
+      - name: Check schema drift
+        run: python api/scripts/check_schema_drift.py
+      - name: Audit raw SQL
+        run: python api/scripts/audit_raw_sql.py

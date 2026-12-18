@@ -7,6 +7,7 @@ export type PageParentId =
   | "home"
   | "inventory"
   | "inventory.checklist"
+  | "checklists"
   | "accounting"
   | "menu.items"
   | "menu.cost"
@@ -32,6 +33,7 @@ export const pageRegistry: PageEntry[] = [
   { id: "home", parent: "home", parentLabel: "Home", name: "AskCarmel", description: "Chat with Carmel about stock, recipes, invoices, costs, and trends.", kind: "page", keywords: ["chat", "ai", "assistant", "ask", "carmel", "home"] },
   { id: "inventory", parent: "inventory", parentLabel: "Inventory", name: "Inventory", description: "Stock and equipment in one workspace.", kind: "page", keywords: ["stock", "equipment", "inventory", "low", "par"] },
   { id: "inventory.checklist", parent: "inventory.checklist", parentLabel: "Inventory", name: "Checklist", description: "Daily, weekly, and monthly checklists and SOPs.", kind: "page", keywords: ["sop", "daily", "weekly", "haccp"] },
+  { id: "checklists", parent: "checklists", parentLabel: "Inventory", name: "Checklists", description: "Workflow checklists with steps, runs, and assignments.", kind: "page", keywords: ["workflow", "steps", "runs", "assign"] },
   { id: "accounting", parent: "accounting", parentLabel: "Accounting", name: "Accounting", description: "Invoices, purchase orders, and labor in one workflow.", kind: "page", keywords: ["accounting", "invoice", "purchase order", "labor"] },
   { id: "menu.items", parent: "menu.items", parentLabel: "Menu", name: "Items", description: "Recipes and prep recipes with costs, ingredients, and labels.", kind: "page", keywords: ["recipes", "dishes", "ingredients"] },
   { id: "menu.cost", parent: "menu.cost", parentLabel: "Menu", name: "Cost", description: "Cost per dish from live ingredient pricing and yields.", kind: "page", keywords: ["cost", "margin", "pricing"] },

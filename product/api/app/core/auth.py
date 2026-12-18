@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import uuid4
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
 from app.core.config import settings
+from app.core.authorization import enforce_route_policy
 from app.core.context import (
     RequestContext,
     current_request_context,
@@ -83,13 +85,40 @@ def _bearer_token(authorization: str | None) -> str:
     return token
 
 
+def token_digest(token: str) -> str:
+    """Digest stored in the revocation table; raw tokens are never persisted."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def decode_bearer_token(authorization: str | None) -> tuple[str, dict]:
+    token = _bearer_token(authorization)
+    return token, _decode_token(token)
+
+
+async def _ensure_token_active(session: AsyncSession, token: str) -> None:
+    revoked = (
+        await session.execute(
+            text("SELECT 1 FROM revoked_tokens WHERE token_hash = :token_hash"),
+            {"token_hash": token_digest(token)},
+        )
+    ).first()
+    if revoked is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication token has been revoked",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
 async def _resolve_context(
     connection: HTTPConnection,
     authorization: str | None,
     selected_restaurant_id: int | None,
     session: AsyncSession,
 ) -> RequestContext:
-    claims = _decode_token(_bearer_token(authorization))
+    token = _bearer_token(authorization)
+    claims = _decode_token(token)
+    await _ensure_token_active(session, token)
     external_user_id = str(claims["sub"])
     await session.execute(
         text("SELECT set_config('app.external_user_id', :external_id, true)"),
@@ -118,7 +147,7 @@ async def _resolve_context(
     memberships = (
         await session.execute(
             text(
-                "SELECT restaurant_id, role FROM restaurant_memberships "
+                "SELECT id, restaurant_id, role FROM restaurant_memberships "
                 "WHERE user_id = :user_id AND active = true "
                 "ORDER BY restaurant_id"
             ),
@@ -147,7 +176,14 @@ async def _resolve_context(
             )
         restaurant_id = selected_restaurant_id
 
-    role = next(row.role for row in memberships if row.restaurant_id == restaurant_id)
+    await session.execute(
+        text("SELECT set_config('app.restaurant_id', :restaurant_id, true)"),
+        {"restaurant_id": str(restaurant_id)},
+    )
+    membership_id = next(
+        row.id for row in memberships if row.restaurant_id == restaurant_id
+    )
+    roles, permissions = await _load_access(session, membership_id)
     request_id = connection.headers.get("x-request-id") or uuid4().hex
     return RequestContext(
         user_id=user.id,
@@ -155,9 +191,58 @@ async def _resolve_context(
         tenant_id=restaurant_id,
         restaurant_id=restaurant_id,
         restaurant_ids=restaurant_ids,
-        roles=frozenset({role}),
+        roles=roles,
         request_id=request_id,
+        permissions=permissions,
     )
+
+
+async def _load_access(
+    session: AsyncSession, membership_id: int
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Resolve role names and effective permissions for one membership.
+
+    Effective permissions are role grants plus direct allows, minus direct
+    denies. Roles are tenant-defined, so no role name is special-cased.
+    """
+
+    roles = frozenset(
+        (
+            await session.execute(
+                text(
+                    "SELECT r.name FROM roles r "
+                    "JOIN membership_roles mr ON mr.role_id = r.id "
+                    "WHERE mr.membership_id = :membership_id AND r.active = true"
+                ),
+                {"membership_id": membership_id},
+            )
+        ).scalars()
+    )
+    permissions = frozenset(
+        (
+            await session.execute(
+                text(
+                    "WITH granted AS ("
+                    "  SELECT rp.permission_key "
+                    "  FROM membership_roles mr "
+                    "  JOIN roles r ON r.id = mr.role_id AND r.active = true "
+                    "  JOIN role_permissions rp ON rp.role_id = mr.role_id "
+                    "  WHERE mr.membership_id = :membership_id "
+                    "  UNION "
+                    "  SELECT permission_key FROM membership_permissions "
+                    "  WHERE membership_id = :membership_id AND effect = 'allow'"
+                    "), denied AS ("
+                    "  SELECT permission_key FROM membership_permissions "
+                    "  WHERE membership_id = :membership_id AND effect = 'deny'"
+                    ") "
+                    "SELECT permission_key FROM granted "
+                    "EXCEPT SELECT permission_key FROM denied"
+                ),
+                {"membership_id": membership_id},
+            )
+        ).scalars()
+    )
+    return roles, permissions
 
 
 async def get_request_context(
@@ -178,6 +263,7 @@ async def get_request_context(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The authenticated user is not a member of the requested restaurant",
             )
+        enforce_route_policy(connection, existing)
         connection.state.request_context = existing
         yield existing
         return
@@ -185,6 +271,7 @@ async def get_request_context(
     context = await _resolve_context(
         connection, authorization, selected_restaurant_id, session
     )
+    enforce_route_policy(connection, context)
     token = set_current_request_context(context)
     headers = {}
     if authorization:

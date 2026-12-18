@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     agents_temporal_enabled: bool = False
     agents_scheduler_enabled: bool = False
     agents_rabbit_consumer_enabled: bool = False
+    checklists_scheduler_enabled: bool = False
     redis_url: str = "redis://localhost:6379/0"
     rabbitmq_url: str = "amqp://guest:guest@localhost:5672/%2F"
     temporal_host: str = "localhost:7233"

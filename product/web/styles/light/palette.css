@@ -1,0 +1,56 @@
+/* Light palette: the single source of truth for light-mode colors. */
+:root,
+.light {
+  /* Surfaces */
+  --palette-bg: #ffffff;
+  --palette-surface: #ffffff;
+  --palette-panel: #ffffff;
+  --palette-elevated: #ffffff;
+
+  /* Text */
+  --palette-foreground: #18181b;
+  --palette-muted: #71717a;
+  --palette-subtle: #a1a1aa;
+
+  /* Lines and states */
+  --palette-border: #e4e4e7;
+  --palette-input: #e4e4e7;
+  --palette-hover: #f4f4f5;
+  --palette-active: #e4e4e7;
+  --palette-ring: #a1a1aa;
+
+  /* Brand */
+  --palette-accent: #10b981;
+  --palette-accent-strong: #059669;
+  --palette-accent-soft: #ecfdf5;
+  --palette-accent-foreground: #ffffff;
+  --palette-danger: #dc2626;
+
+  /* Data visualization */
+  --palette-chart-1: #10b981;
+  --palette-chart-2: #0d9488;
+  --palette-chart-3: #84cc16;
+  --palette-chart-4: #f59e0b;
+  --palette-chart-5: #52525b;
+  --palette-chart-positive: #10b981;
+  --palette-chart-negative: #dc2626;
+  --palette-chart-grid: #e4e4e7;
+
+  /* Visual generation (chat): every generated visual, not only charts. */
+  --palette-visual-1: #10b981;
+  --palette-visual-2: #0d9488;
+  --palette-visual-3: #84cc16;
+  --palette-visual-4: #f59e0b;
+  --palette-visual-5: #6366f1;
+  --palette-visual-6: #64748b;
+  --palette-visual-surface: #f4f4f5;
+  --palette-visual-border: #e4e4e7;
+  --palette-visual-foreground: #18181b;
+  --palette-visual-muted: #52525b;
+  --palette-visual-subtle: #71717a;
+  --palette-visual-positive: #059669;
+  --palette-visual-negative: #dc2626;
+  --palette-visual-warning: #b45309;
+  --palette-visual-info: #0369a1;
+  --palette-visual-grid: #e4e4e7;
+}
