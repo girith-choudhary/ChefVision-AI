@@ -2,14 +2,13 @@ import { ArrowLeft, Sparkles } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Area, AreaChart } from "@/components/charts/area-chart";
-import Bar from "@/components/charts/bar";
-import BarChart from "@/components/charts/bar-chart";
-import { BarXAxis } from "@/components/charts/bar-x-axis";
-import { BarYAxis } from "@/components/charts/bar-y-axis";
-import { ChartStatFlow } from "@/components/charts/chart-stat-flow";
 import { ChartTooltip } from "@/components/charts/tooltip/chart-tooltip";
 import { Grid } from "@/components/charts/grid";
 import { Line, LineChart } from "@/components/charts/line-chart";
+import Ring from "@/components/charts/ring";
+import RingChart from "@/components/charts/ring-chart";
+import { RingCenter } from "@/components/charts/ring-center";
+import { TabSwitch } from "@/components/kokonutui/tab-switch";
 
 type MenuItem = {
   name: string;
@@ -39,7 +38,7 @@ type MenuCategory = {
 
 const menuCategories: MenuCategory[] = [
   {
-    name: "Entree",
+    name: "Mains",
     items: [
       {
         name: "Grilled Salmon",
@@ -103,7 +102,7 @@ const menuCategories: MenuCategory[] = [
     ],
   },
   {
-    name: "Appetizer",
+    name: "Entree",
     items: [
       {
         name: "Caesar Salad",
@@ -146,7 +145,7 @@ const menuCategories: MenuCategory[] = [
     ],
   },
   {
-    name: "Dessert",
+    name: "Desserts",
     items: [
       {
         name: "Tiramisu",
@@ -187,9 +186,65 @@ const menuCategories: MenuCategory[] = [
       },
     ],
   },
+  {
+    name: "Sides",
+    items: [
+      {
+        name: "Truffle Fries",
+        price: "$8.00",
+        description: "Parmesan, truffle oil, parsley",
+        ingredients: ["Potatoes", "Truffle oil", "Parmesan", "Parsley"],
+        recipe: ["Cut and blanch the potatoes.", "Fry until golden.", "Toss with truffle oil and parmesan.", "Finish with parsley."],
+        prepTime: "5 min",
+        servingTime: "4 min",
+        cost: "$1.80",
+        sales: "$320",
+        dailySold: 21,
+        rating: 4.7,
+        costBreakdown: [
+          { name: "Potatoes", amount: "8 oz", cost: "$0.70" },
+          { name: "Truffle oil", amount: "0.5 tbsp", cost: "$0.60" },
+          { name: "Parmesan", amount: "0.5 oz", cost: "$0.35" },
+          { name: "Parsley", amount: "0.1 oz", cost: "$0.15" },
+        ],
+      },
+      {
+        name: "Charred Broccolini",
+        price: "$9.00",
+        description: "Garlic, chili flake, lemon",
+        ingredients: ["Broccolini", "Garlic", "Chili flake", "Lemon"],
+        recipe: ["Blanch the broccolini.", "Char on the grill.", "Toss with garlic and chili.", "Finish with lemon."],
+        prepTime: "4 min",
+        servingTime: "5 min",
+        cost: "$2.20",
+        sales: "$280",
+        dailySold: 12,
+        rating: 4.5,
+        costBreakdown: [
+          { name: "Broccolini", amount: "6 oz", cost: "$1.30" },
+          { name: "Garlic", amount: "0.2 oz", cost: "$0.20" },
+          { name: "Chili flake", amount: "0.05 oz", cost: "$0.10" },
+          { name: "Lemon", amount: "0.5 each", cost: "$0.60" },
+        ],
+      },
+    ],
+  },
 ];
 
+const sectionOrder = ["Entree", "Mains", "Sides", "Desserts"];
+const menuSections = sectionOrder
+  .map((name) => menuCategories.find((category) => category.name === name))
+  .filter((category): category is MenuCategory => category !== undefined);
+
 const PUSH = { type: "spring", duration: 0.42, bounce: 0 } as const;
+
+const detailTabs = [
+  { id: "recipe", label: "Recipe" },
+  { id: "sales", label: "Sales" },
+  { id: "costs", label: "Costs" },
+  { id: "insights", label: "Insights" },
+] as const;
+type DetailTab = (typeof detailTabs)[number]["id"];
 
 const parseMoney = (value: string) => Number(value.replace(/[$,]/g, ""));
 
@@ -237,7 +292,7 @@ function getInsights(item: MenuItem, margin: number) {
 
 function DetailCard({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-100 bg-white p-4 sm:p-5">
+    <section className="min-w-0">
       <div className="min-w-0">
         <h3 className="font-display text-base font-semibold tracking-tight text-slate-900">{title}</h3>
         <p className="mt-1 text-xs text-slate-500">{description}</p>
@@ -249,6 +304,7 @@ function DetailCard({ title, description, children }: { title: string; descripti
 
 export default function ItemsPage() {
   const [selectedItemName, setSelectedItemName] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<DetailTab>("recipe");
   const selectedItem = menuCategories
     .flatMap((category) => category.items.map((item) => ({ item, category })))
     .find((entry) => entry.item.name === selectedItemName) ?? null;
@@ -256,65 +312,48 @@ export default function ItemsPage() {
   const selectedMargin = selectedItem
     ? ((parseMoney(selectedItem.item.price) - parseMoney(selectedItem.item.cost)) / parseMoney(selectedItem.item.price)) * 100
     : 0;
+  const ingredientCosts = selectedItem ? getIngredientCosts(selectedItem.item) : [];
+  const totalIngredientCost = ingredientCosts.reduce((sum, ingredient) => sum + ingredient.cost, 0);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-slate-200">
-        <AnimatePresence initial={false}>
+    <div className="flex flex-col gap-4">
+      <div className="relative overflow-hidden rounded-lg">
+        <AnimatePresence initial={false} mode="popLayout">
           {selectedItem ? (
             <motion.div
               key={selectedItem.item.name}
               animate={{ x: 0, opacity: 1 }}
-              className="absolute inset-0 z-10 overflow-y-auto bg-surface p-4 sm:p-6"
+              className="z-10 w-full bg-app-panel p-4 sm:p-6"
               exit={{ x: "100%", opacity: 0 }}
               initial={{ x: "100%", opacity: 0.6 }}
               transition={PUSH}
             >
-              <div className="flex items-center justify-between gap-4">
+              <div className="relative flex items-center">
                 <button
                   type="button"
                   onClick={() => setSelectedItemName(null)}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
                 >
                   <ArrowLeft className="size-3.5" />
                   Items
                 </button>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-app font-bold uppercase tracking-wide text-slate-500">
-                  {selectedItem.category.name}
+                <span className="pointer-events-none absolute inset-x-0 text-center text-app font-semibold uppercase tracking-wide text-slate-500">
+                  {selectedItem.item.name}
                 </span>
               </div>
 
-              <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 className="font-display text-xl tracking-tight text-slate-900">{selectedItem.item.name}</h2>
-                  <p className="mt-1 text-sm text-slate-500">{selectedItem.item.description}</p>
-                </div>
-                <p className="text-2xl font-semibold text-slate-900">{selectedItem.item.price}</p>
-              </div>
-
-              <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-5">
-                {[
-                  { label: "Cost", value: parseMoney(selectedItem.item.cost), prefix: "$" },
-                  { label: "Margin", value: selectedMargin, suffix: "%" },
-                  { label: "Daily sold", value: selectedItem.item.dailySold },
-                  { label: "Sales", value: parseMoney(selectedItem.item.sales), prefix: "$" },
-                  { label: "Rating", value: selectedItem.item.rating },
-                ].map((figure) => (
-                  <div key={figure.label} className="rounded-xl bg-white p-3 ring-1 ring-slate-100">
-                    <ChartStatFlow
-                      formatOptions={{ maximumFractionDigits: Number.isInteger(figure.value) ? 0 : 1 }}
-                      label={figure.label}
-                      prefix={figure.prefix}
-                      suffix={figure.suffix}
-                      value={figure.value}
-                      valueClassName="text-lg font-semibold text-slate-900"
-                      labelClassName="text-app text-slate-500"
-                    />
-                  </div>
-                ))}
+              <div className="mt-5">
+                <TabSwitch
+                  id="menu-detail"
+                  onChange={setDetailTab}
+                  options={detailTabs.map((tab) => ({ label: tab.label, value: tab.id }))}
+                  value={detailTab}
+                />
               </div>
 
               <div className="mt-4 grid gap-4 xl:grid-cols-2">
+                {detailTab === "sales" ? (
+                  <>
                 <DetailCard title="Sales trend" description="Seven-day revenue and covers from point-of-sale demand.">
                   <AreaChart
                     aspectRatio="16 / 8"
@@ -342,43 +381,34 @@ export default function ItemsPage() {
                     <ChartTooltip />
                   </LineChart>
                 </DetailCard>
+                  </>
+                ) : null}
 
-                <DetailCard title="Ingredient cost breakdown" description="Live cost contribution by recipe ingredient.">
-                  <BarChart
-                    aspectRatio="16 / 8"
-                    className="mt-4"
-                    data={getIngredientCosts(selectedItem.item)}
-                    orientation="horizontal"
-                    margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
-                  >
-                    <Bar dataKey="cost" fill="var(--chart-3)" lineCap="round" showValue />
-                    <BarXAxis />
-                    <BarYAxis />
-                    <ChartTooltip />
-                  </BarChart>
-                </DetailCard>
-
-                <DetailCard title="AI recipe run" description="Recipe assembled through back-of-house tool calls.">
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {["recipe.lookup", "inventory.cost", "sales.forecast", "margin.analyze"].map((tool) => (
-                      <span key={tool} className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 px-2.5 py-1 text-app font-medium text-slate-600">
-                        <Sparkles className="size-3 text-emerald-600" />
-                        {tool}
-                      </span>
-                    ))}
+                {detailTab === "costs" ? (
+                <DetailCard title="Ingredient cost breakdown" description="Share of recipe cost by ingredient.">
+                  <div className="mt-4 h-64">
+                    <RingChart
+                      data={ingredientCosts.map((ingredient) => ({
+                        label: ingredient.name,
+                        value: ingredient.cost,
+                        maxValue: totalIngredientCost,
+                      }))}
+                    >
+                      {ingredientCosts.map((ingredient, index) => (
+                        <Ring key={ingredient.name} index={index} />
+                      ))}
+                      <RingCenter
+                        defaultLabel="Total cost"
+                        formatOptions={{ maximumFractionDigits: 2 }}
+                        prefix="$"
+                      />
+                    </RingChart>
                   </div>
-                  <ol className="mt-4 space-y-2 text-sm text-slate-600">
-                    {selectedItem.item.recipe.map((step, index) => (
-                      <li key={step} className="flex gap-3 rounded-lg bg-slate-50 p-3">
-                        <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-app font-bold text-white">{index + 1}</span>
-                        {step}
-                      </li>
-                    ))}
-                  </ol>
                 </DetailCard>
+                ) : null}
 
-                <DetailCard title="Recipe ingredients" description="Standard portioning for prep and service.">
-                  <div className="mt-4 overflow-hidden rounded-lg ring-1 ring-slate-100">
+                {detailTab === "recipe" ? (
+                  <div className="overflow-hidden">
                     <table className="w-full text-sm">
                       <thead className="bg-slate-50 text-left text-xs font-medium text-slate-500">
                         <tr>
@@ -398,8 +428,9 @@ export default function ItemsPage() {
                       </tbody>
                     </table>
                   </div>
-                </DetailCard>
+                ) : null}
 
+                {detailTab === "insights" ? (
                 <DetailCard title="Insights" description="Margin, demand, and guest-response recommendations.">
                   <div className="mt-4 space-y-2">
                     {getInsights(selectedItem.item, selectedMargin).map((insight) => (
@@ -413,51 +444,54 @@ export default function ItemsPage() {
                     ))}
                   </div>
                 </DetailCard>
+                ) : null}
               </div>
             </motion.div>
           ) : (
             <motion.div
               key="menu-items-list"
               animate={{ x: 0, opacity: 1 }}
-              className="absolute inset-0 overflow-y-auto"
+              className="w-full"
               exit={{ x: "-25%", opacity: 0 }}
               initial={{ x: "-25%", opacity: 0 }}
               transition={PUSH}
             >
-              <table className="w-full table-fixed text-sm">
-                <thead className="sticky top-0 bg-slate-50 text-left text-xs font-medium text-slate-500">
-                  <tr>
-                    <th className="border-b border-slate-200 py-2.5 pl-4 pr-6 text-left font-medium">Name</th>
-                    <th className="border-b border-slate-200 py-2.5 pl-6 pr-4 text-left font-medium">Category</th>
-                    <th className="border-b border-slate-200 py-2.5 pl-6 pr-4 text-left font-medium">Cost Price</th>
-                    <th className="border-b border-slate-200 py-2.5 pl-4 pr-4 text-left font-medium">Sales Price</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {menuCategories.map((category) =>
-                    category.items.map((item) => (
-                      <tr
-                        key={item.name}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setSelectedItemName(item.name)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            setSelectedItemName(item.name);
-                          }
-                        }}
-                        className="cursor-pointer bg-surface transition-colors hover:bg-slate-50"
-                      >
-                        <td className="py-2.5 pl-4 pr-6 font-medium text-slate-900">{item.name}</td>
-                        <td className="py-2.5 pl-6 pr-4 text-slate-500">{category.name}</td>
-                        <td className="py-2.5 pl-6 pr-4 text-slate-500">{item.cost}</td>
-                        <td className="py-2.5 pl-4 pr-4 text-slate-900">{item.price}</td>
-                      </tr>
-                    )),
-                  )}
-                </tbody>
-              </table>
+              <div className="px-4 py-2 sm:px-6">
+                {menuSections.map((category) => (
+                  <section
+                    className="py-5"
+                    key={category.name}
+                  >
+                    <h2 className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-app-subtle">
+                      {category.name}
+                    </h2>
+                    <ul className="mt-3 space-y-1">
+                      {category.items.map((item) => (
+                        <li key={item.name}>
+                          <button
+                            className="w-full py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-ring"
+                            onClick={() => setSelectedItemName(item.name)}
+                            type="button"
+                          >
+                            <span className="flex items-baseline gap-2">
+                              <span className="font-display text-sm font-medium text-app-fg">
+                                {item.name}
+                              </span>
+                              <span className="h-px flex-1 border-b border-dotted border-app-border" />
+                              <span className="shrink-0 text-sm font-semibold tabular-nums text-app-fg">
+                                {item.price}
+                              </span>
+                            </span>
+                            <span className="mt-0.5 block text-xs text-app-muted">
+                              {item.description}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>

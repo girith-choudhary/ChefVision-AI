@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { TabSwitch } from "@/components/kokonutui/tab-switch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +13,11 @@ import { ChevronDown } from "lucide-react";
 import SpendingRing, {
   type SpendingCategory,
 } from "@/components/kokonutui/spending-ring";
+import AccountingHeader, {
+  type AccountingMode,
+  type AccountingView,
+} from "./AccountingHeader";
+import InvoiceListUi from "./InvoiceList.ui";
 
 type TimeRange = "week" | "month" | "quarter" | "year";
 
@@ -78,11 +82,6 @@ const modeData: Record<
   },
 };
 
-const tabOptions = [
-  { label: "Sales", value: "sales" as const },
-  { label: "Expenses", value: "expenses" as const },
-];
-
 const timeRangeOptions: Array<{ label: string; value: TimeRange }> = [
   { label: "This week", value: "week" },
   { label: "This month", value: "month" },
@@ -92,65 +91,80 @@ const timeRangeOptions: Array<{ label: string; value: TimeRange }> = [
 
 export default function SalesExpensesUi() {
   const [mode, setMode] = useState<Mode>("sales");
+  const [view, setView] = useState<AccountingView>("overview");
   const [timeRange, setTimeRange] = useState<TimeRange>("week");
   const data = modeData[mode];
   const mix = data.mixByRange[timeRange];
   const activeTimeRange = timeRangeOptions.find((option) => option.value === timeRange);
+  const handleModeChange = (next: AccountingMode) => {
+    setMode(next);
+    setView("overview");
+  };
+  const timeRangePicker = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          className="flex h-8 items-center gap-1.5 px-1 text-xs font-semibold text-app-muted transition-colors hover:text-app-fg"
+          type="button"
+        >
+          {activeTimeRange?.label}
+          <ChevronDown aria-hidden="true" className="size-3.5 text-app-subtle" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        className="z-[110] w-40 border-app-border bg-app-panel p-1 ring-1 ring-app-border"
+        side="bottom"
+        sideOffset={6}
+      >
+        <DropdownMenuRadioGroup onValueChange={(value) => setTimeRange(value as TimeRange)} value={timeRange}>
+          {timeRangeOptions.map((option) => (
+            <DropdownMenuRadioItem
+              className="rounded-md px-2 py-1 text-xs font-medium text-app-muted focus:bg-app-hover focus:text-app-fg aria-checked:font-semibold aria-checked:text-app-fg"
+              key={option.value}
+              value={option.value}
+            >
+              {option.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
-    <div className="pb-2">
-      <div className="rounded-2xl bg-surface p-4">
-        <div className="flex items-center justify-between">
-          <TabSwitch id="accounting-performance" onChange={setMode} options={tabOptions} value={mode} />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                className="flex h-8 items-center gap-1.5 rounded-full bg-white px-2.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-50 hover:text-slate-900"
-                type="button"
-              >
-                {activeTimeRange?.label}
-                <ChevronDown aria-hidden="true" className="size-3.5 text-slate-400" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="end"
-              className="z-[110] w-40 border-slate-200 bg-white p-1 ring-1 ring-slate-200"
-              side="bottom"
-              sideOffset={6}
-            >
-              <DropdownMenuRadioGroup onValueChange={(value) => setTimeRange(value as TimeRange)} value={timeRange}>
-                {timeRangeOptions.map((option) => (
-                  <DropdownMenuRadioItem
-                    className="rounded-md px-2 py-1 text-xs font-medium text-slate-700 focus:bg-slate-100 focus:text-slate-900"
-                    key={option.value}
-                    value={option.value}
-                  >
-                    {option.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+    <div className="space-y-3 pb-8">
+      <AccountingHeader
+        mode={mode}
+        onModeChange={handleModeChange}
+        onViewChange={setView}
+        view={view}
+      />
 
-        <AnimatePresence initial={false} mode="wait">
-          <motion.div
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            initial={{ opacity: 0, y: 6 }}
-            key={mode}
-            transition={{ duration: 0.16, ease: "easeOut" }}
-          >
-            <div className="mt-4 flex justify-center">
+      <AnimatePresence initial={false} mode="wait">
+        <motion.div
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          initial={{ opacity: 0, y: 6 }}
+          key={`${mode}-${view}`}
+          transition={{ duration: 0.16, ease: "easeOut" }}
+        >
+          {view === "overview" ? (
+            <div className="rounded-2xl bg-app-panel p-4">
+              <p className="mb-2 ml-5 text-sm font-medium text-app-fg">
+                {data.mixLabel}
+              </p>
               <SpendingRing
                 categories={mix}
-                title={data.mixLabel}
-	                className={mode === "sales" ? "border-0" : undefined}
+                className="max-w-none border-0 shadow-lg dark:bg-app-bg"
+                headerAction={timeRangePicker}
+                title=""
               />
             </div>
-          </motion.div>
-        </AnimatePresence>
-      </div>
+          ) : null}
+          {mode === "expenses" && view === "documents" ? <InvoiceListUi /> : null}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

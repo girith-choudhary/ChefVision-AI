@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
+import { cn } from "@/lib/utils";
 
 type TabSwitchOption<T extends string> = {
   label: string;
@@ -21,7 +22,12 @@ export function TabSwitch<T extends string>({
   onChange,
 }: TabSwitchProps<T>) {
   return (
-    <div className="inline-flex items-center gap-1 rounded-full bg-slate-100 p-1">
+    <div
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full bg-app-hover p-1",
+        "dark:bg-app-bg"
+      )}
+    >
       {options.map((option) => {
         const active = option.value === value;
 
@@ -29,19 +35,28 @@ export function TabSwitch<T extends string>({
           <button
             aria-label={option.label}
             aria-pressed={active}
-            className="relative flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors"
+            className="relative flex h-7 flex-1 items-center justify-center whitespace-nowrap rounded-full px-3 text-xs font-medium transition-colors"
             key={option.value}
             onClick={() => onChange(option.value)}
             type="button"
           >
             {active && (
               <motion.span
-                className="absolute inset-0 rounded-full bg-white shadow-sm"
+                className={cn(
+                  "absolute inset-0 rounded-full bg-app-elevated shadow-sm dark:bg-app-fg"
+                )}
                 layoutId={`${id}-active-tab`}
                 transition={{ duration: 0.2, ease: "easeOut" }}
               />
             )}
-            <span className={`relative z-10 ${active ? "text-slate-900" : "text-slate-500"}`}>
+            <span
+              className={cn(
+                "relative z-10",
+                active
+                  ? "text-app-fg dark:text-app-bg"
+                  : "text-app-muted"
+              )}
+            >
               {option.label}
             </span>
           </button>

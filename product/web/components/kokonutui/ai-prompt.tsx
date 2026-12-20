@@ -1164,7 +1164,7 @@ export default function AI_Prompt({
 
   return (
     <div className={cn("w-full max-w-lg", className)}>
-      <div className="rounded-[22px] bg-white p-1 dark:bg-white/[0.04]">
+      <div className="rounded-[22px] p-1">
         {headerText && (
           <PromoHeader
             action={headerAction}
@@ -1184,7 +1184,7 @@ export default function AI_Prompt({
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/noNoninteractiveElementInteractions: drop target for files; keyboard users have the attach button */}
         <div
           className={cn(
-            "relative flex flex-col rounded-[18px] bg-white ring-2 ring-black/10 dark:bg-zinc-900 dark:ring-white/15"
+            "relative flex flex-col rounded-[18px] bg-white shadow-xl shadow-black/15 dark:bg-app-bg dark:shadow-black/80"
           )}
           onDragLeave={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {

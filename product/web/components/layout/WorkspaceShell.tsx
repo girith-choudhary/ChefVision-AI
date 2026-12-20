@@ -1,4 +1,6 @@
 import type { ReactNode, Ref } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { MENU_PANEL_TRANSITION } from "./animations";
 import ThemeToggle from "./ThemeToggle";
 
 /**
@@ -45,7 +47,20 @@ export default function WorkspaceShell({
                 {actions}
               </div>
             </header>
-            {menuPanel ? <div className="px-4 pb-3 sm:px-6">{menuPanel}</div> : null}
+            <AnimatePresence initial={false}>
+              {menuPanel ? (
+                <motion.div
+                  animate={{ height: "auto", opacity: 1 }}
+                  className="overflow-hidden px-4 sm:px-6"
+                  exit={{ height: 0, opacity: 0 }}
+                  initial={{ height: 0, opacity: 0 }}
+                  key="menu-panel"
+                  transition={MENU_PANEL_TRANSITION}
+                >
+                  <div className="pb-3">{menuPanel}</div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </>
         )}
         <main

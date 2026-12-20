@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
-import { Activity, ArrowLeft, RefreshCw, Sparkles } from "lucide-react";
+import { Activity, ArrowLeft, Bot, ListTodo, RefreshCw, Search, Sparkles } from "lucide-react";
 
 import type { PromptAttachment } from "@/components/kokonutui/ai-prompt";
 import type { ToolCallItem } from "@/components/kokonutui/ai-tool-calls";
@@ -41,6 +41,13 @@ type TraceTarget = {
   prompt: string;
   traceId: string | null;
 };
+
+const QUICK_STARTS = [
+  { icon: Bot, label: "Create agent" },
+  { icon: ListTodo, label: "Create task" },
+  { icon: Search, label: "Get information" },
+  { icon: Sparkles, label: "Anything you want" },
+] as const;
 
 function AttachmentPreview({ file }: { file: File }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -277,14 +284,20 @@ export default function MainAgentSurface({
   if (!isWorking && !activeSession) {
     return (
       <div className="text-scale-110 flex min-h-full w-full items-center justify-center px-4 pb-8">
-        <div className="w-full max-w-3xl rounded-3xl bg-white/70 p-8 text-center ring-1 ring-slate-200 backdrop-blur dark:bg-zinc-900/70 dark:ring-white/10">
-          <Sparkles aria-hidden className="mx-auto size-7 text-emerald-600" />
-          <h1 className="mt-4 font-display text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-            What should we work on?
-          </h1>
-          <p className="mx-auto mt-3 max-w-md text-sm text-slate-600 dark:text-zinc-300">
-            Ask a question or start a workflow. The response opens here while the chat layer stays out of the way.
-          </p>
+        <div className="grid w-full max-w-xl grid-cols-2 gap-1">
+          {QUICK_STARTS.map(({ icon: Icon, label }) => (
+            <button
+              className="flex items-center gap-2.5 bg-app-hover p-4 text-left transition-colors hover:bg-app-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-ring"
+              key={label}
+              onClick={() => onAction(label)}
+              type="button"
+            >
+              <Icon aria-hidden className="size-4 shrink-0 text-app-muted" />
+              <span className="font-display text-xs font-medium tracking-tight text-app-fg">
+                {label}
+              </span>
+            </button>
+          ))}
         </div>
       </div>
     );

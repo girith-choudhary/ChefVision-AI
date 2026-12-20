@@ -7,21 +7,43 @@ import {
   ChevronsLeft,
   ChevronsRight,
   LayoutGrid,
+  ListTodo,
   Package,
   Settings,
-  UtensilsCrossed,
-  type LucideIcon,
 } from "lucide-react";
+import type { ComponentType } from "react";
 
 import type { WorkspacePickerOption } from "../shared/workspace-picker";
 
-const optionIcons: Record<string, LucideIcon> = {
+function ForkSpoon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={2}
+      viewBox="0 0 24 24"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path d="M7 3v5a2 2 0 0 0 4 0V3" />
+      <path d="M9 3v18" />
+      <path d="M16 3c-1.4 0-2.5 1.6-2.5 3.5S14.6 10 16 10s2.5-1.6 2.5-3.5S17.4 3 16 3Z" />
+      <path d="M16 10v11" />
+    </svg>
+  );
+}
+
+const optionIcons: Record<string, ComponentType<{ className?: string }>> = {
   all: LayoutGrid,
   agents: Bot,
   inventory: Package,
   accounting: Calculator,
-  "menu.items": UtensilsCrossed,
+  "menu.items": ForkSpoon,
   "data.traces": Activity,
+  checklists: ListTodo,
   settings: Settings,
 };
 
@@ -125,7 +147,7 @@ export function WorkspaceSidebar({
         ))}
       </nav>
       {pinnedOptions.length > 0 ? (
-        <div className="mt-2 flex flex-col gap-0.5 border-t border-app-border pt-2">
+        <div className="mt-2 flex flex-col gap-0.5 pt-2">
           {pinnedOptions.map(renderOption)}
         </div>
       ) : null}

@@ -25,7 +25,7 @@ export default function FloatingChatBar({
   onIncomingAttachmentConsumed,
 }: FloatingChatBarProps) {
   return (
-    <div className="pointer-events-auto absolute inset-x-0 bottom-0 px-4 pb-1">
+    <div className="pointer-events-auto absolute inset-x-0 bottom-0 px-4 pb-3">
       <div className="mx-auto flex w-full max-w-3xl justify-center">
         <AI_Prompt
           commands={[]}

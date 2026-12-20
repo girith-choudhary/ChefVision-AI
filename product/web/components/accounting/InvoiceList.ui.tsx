@@ -66,9 +66,9 @@ const purchaseOrders: PurchaseOrder[] = [
 ];
 
 const statusStyles = {
-  pending: "bg-amber-50 text-amber-700",
-  approved: "bg-emerald-50 text-emerald-700",
-  paid: "bg-slate-100 text-slate-600",
+  pending: "bg-app-hover text-app-muted",
+  approved: "bg-app-accent-soft text-app-accent-strong",
+  paid: "bg-app-active text-app-fg",
 };
 
 export default function InvoiceListUi() {
@@ -77,8 +77,8 @@ export default function InvoiceListUi() {
 
   return (
     <div className="w-full py-2">
-      <div className="overflow-hidden rounded-2xl bg-surface">
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+      <div className="overflow-hidden rounded-2xl bg-app-hover">
+        <div className="flex items-center justify-between border-b border-app-border px-4 py-3">
           <div className="flex items-center">
             <TabSwitch
               id="accounting-list"
@@ -91,12 +91,12 @@ export default function InvoiceListUi() {
             />
           </div>
         </div>
-        <ul className="app-scrollbar max-h-48 divide-y divide-slate-100 overflow-y-auto">
+        <ul className="app-scrollbar max-h-48 divide-y divide-app-border overflow-y-auto">
           {rows.map((row) => (
             <li className="flex h-16 items-center gap-3 px-4" key={row.id}>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium text-slate-900">{row.vendor}</div>
-                <div className="text-xs text-slate-500">
+                <div className="truncate text-sm font-medium text-app-fg">{row.vendor}</div>
+                <div className="text-xs text-app-muted">
                   {row.id} · {row.date}
                 </div>
               </div>
@@ -105,7 +105,7 @@ export default function InvoiceListUi() {
               >
                 {row.status}
               </span>
-              <span className="w-24 text-right text-sm font-semibold tabular-nums text-slate-900">
+              <span className="w-24 text-right text-sm font-semibold tabular-nums text-app-fg">
                 ${row.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}
               </span>
             </li>

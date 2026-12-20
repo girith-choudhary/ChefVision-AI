@@ -18,6 +18,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { cn } from "@/lib/utils";
 
@@ -51,6 +52,8 @@ export interface SpendingRingProps {
   categories?: SpendingCategory[];
   currency?: string;
   className?: string;
+  /** Rendered in place of the title, at the start of the header row. */
+  headerAction?: ReactNode;
 }
 
 const DEFAULT_CATEGORIES: SpendingCategory[] = [
@@ -143,6 +146,7 @@ export default function SpendingRing({
   categories = DEFAULT_CATEGORIES,
   currency = "USD",
   className,
+  headerAction,
 }: SpendingRingProps) {
   const [selected, setSelected] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -411,9 +415,9 @@ export default function SpendingRing({
         className
       )}
     >
-      <div className="flex items-baseline justify-between gap-4">
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">{title}</p>
-        <p className="font-medium text-sm tabular-nums">
+      <div className="flex items-center justify-between gap-4">
+        {headerAction ?? (title ? <p className="text-sm text-app-fg">{title}</p> : null)}
+        <p className="ml-auto font-medium text-sm tabular-nums">
           {money.format(total)}
         </p>
       </div>
