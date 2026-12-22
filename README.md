@@ -1,226 +1,165 @@
 # ChefVision AI
 
-*An intelligent back-of-house platform that transforms messy restaurant invoices and delivery slips into clean, automated inventory intelligence.*
+AI back-of-house platform for restaurants. A tool-calling assistant answers questions
+over live restaurant data, document pipelines turn invoices and menus into structured
+records, and a background agent runtime runs work on schedules and events.
 
----
+**Stack:** Next.js 15 · React 19 · Tailwind CSS v4 · FastAPI · PostgreSQL 18 (Neon, row-level security) · Temporal · Redis · RabbitMQ · Docker Compose
 
-## Abstract
+## What it does
 
-Restaurants make critical inventory decisions every day—balancing what to buy, how much food to prepare, and what to keep in stock against unpredictable demand. Most back-of-house operations still rely on physical invoices, delivery slips, and handwritten notes. Manually digitizing these documents is slow, error-prone, and complicated by inconsistent supplier naming conventions (e.g., “tomato”, “tomotoh”, or “Roma tomatoes”). As a result, kitchens frequently suffer from food waste due to over-ordering, or lost revenue from unexpected stockouts.
+- **AskCarmel assistant** — streaming chat that selects and runs backend tools, then
+  renders a validated chart/table UI node when the answer is inherently visual.
+- **Menu and invoice ingestion** — menu photos, invoice and purchase-order uploads are
+  parsed and extracted into recipes, ingredients, prices, suppliers, line items, and stock.
+- **Operations** — inventory counts, par levels, checklists, equipment, menu costing,
+  food-cost and margin reports, schedules, announcements.
+- **Background agents** — versioned JSON specs triggered by chat, schedule, or domain
+  events, executed on Temporal with Redis/RabbitMQ fallbacks.
 
-**ChefVision AI** solves this operational bottleneck. Managers take a photo of an invoice with a mobile device, and an OCR pipeline parses the vendor, date, totals, and line items. A dedicated normalization microservice then maps noisy ingredient names to a canonical catalog using MiniLM sentence embeddings, vector similarity search in PostgreSQL (`pgvector`), and a hybrid scoring model that balances semantics, spelling similarity, and token overlap. High-confidence items immediately update the live inventory ledger, while uncertain items are flagged for human review. When managers plan catering events and select recipes with target serving counts, the system automatically calculates ingredient depletion and generates a shortage-based reorder list.
+## AI engineering
 
-In benchmark tests on **1,000 synthetic invoices comprising 10,511 line items**, the containerized pipeline achieved a **100% completion rate with zero unhandled errors** and an **86.5% canonical ingredient match rate**.
+### RAG — retrieval-augmented generation over restaurant data
 
----
+- Answers that need data go through retrieval, not model memory: the model picks the
+  relevant tools, the backend executes them inside the caller's tenant-scoped Postgres
+  session, and the results are assembled into the answer.
+- The tool catalog is 169 FastAPI endpoints annotated with `@ai_tool`, auto-discovered
+  from the routers. Tools are filtered per workspace page so the model only sees what
+  the screen in view can do.
+- Retrieval is typed and grounded: schema search (`search_database_tables`), column
+  inspection, paginated row reads, and domain tools across inventory, menu, accounting,
+  forecasting, timesheets, and traces.
+- Document-grounded extraction: Reducto parses uploaded menus and invoices, an LLM
+  classifies and extracts fields, and the structured result is persisted and retrievable
+  by later queries.
+- Every retrieval call is traced as a span (`llm`, `tool`, `retrieval`, `guardrail`, …)
+  with model, tokens, cost, and latency.
+- Retrieval is tool-based over Postgres today; an embedding index plugs in behind the
+  same tool interface without touching the chat loop.
 
-## System Architecture
+**Planned — retrieval layer (not in the repo yet):**
 
-ChefVision AI is built as a modular microservices architecture orchestrated via Docker Compose:
+- Chunking: structure-aware chunks per document (menu sections, invoice line groups),
+  metadata carried per chunk (restaurant, document type, source id, page), token-bounded
+  with overlap.
+- Retrieval: hybrid dense (pgvector) + Postgres full-text search, fused and reranked,
+  top-k chunks injected as context with citations back to the source row/document.
+- Evaluation: golden question set with retrieval precision@k and answer-faithfulness
+  scores written to `ai_scores`.
 
-```text
-                      ┌─────────────────────────┐
-                      │   React / Vite Web UI   │
-                      │  (Port 5173 / Mobile)   │
-                      └────────────┬────────────┘
-                                   │
-              1. Photo Upload      │      3. Confirmed JSON
-                     ┌─────────────┴─────────────┐
-                     ▼                           ▼
-        ┌─────────────────────────┐ ┌─────────────────────────┐
-        │   FastAPI OCR Service   │ │    Express / Node API   │
-        │  (OpenCV + Tesseract)   │ │  (Auth, Tenancy, Jobs)  │
-        └────────────┬────────────┘ └────────────┬────────────┘
-                     │                           │
-           2. Line items + Flags                 │ Enqueue Job
-                     └─────────────┐             ▼
-                                   │ ┌─────────────────────────┐
-                                   │ │       Redis Queue       │
-                                   │ └───────────┬─────────────┘
-                                   │             │
-                                   ▼             ▼
-                             ┌─────────────────────────┐
-                             │       Worker Task       │
-                             └───────────┬─────────────┘
-                                         │ Calls /normalize
-                                         ▼
-                             ┌─────────────────────────┐
-                             │   Normalizer Service    │
-                             │ (MiniLM ONNX + pgvector)│
-                             └───────────┬─────────────┘
-                                         │ Updates Ledger
-                                         ▼
-                             ┌─────────────────────────┐
-                             │  PostgreSQL + pgvector  │
-                             │   (Port 5432 / Neon)    │
-                             └─────────────────────────┘
+### Agents
+
+- `AgentSpec` JSON is versioned per agent name; old versions stay immutable.
+- Steps: `tool.call`, `llm.prompt` (JSON-schema-validated output), `condition`,
+  `foreach`, `transform`, `notify`, `emit.event`, `output`.
+- Triggers: chat, schedule (`daily_at` or interval), event (`event_type`).
+- Temporal is the durable executor; Redis Streams is the fallback queue and live
+  progress channel; RabbitMQ fans out domain events.
+- Runs and per-step state are stored in Postgres. The assistant can create, version,
+  and trigger agents through the same tool registry (`create_agent_spec`,
+  `update_agent_spec`, `trigger_background_agent`).
+
+### Tool calling and structured generation
+
+- `@ai_tool` decorator turns ordinary FastAPI routes into LLM tool schemas — the UI
+  and the model share one API surface.
+- Chat streams over SSE (`delta` chunks, tool-call steps, final result).
+- `llm.prompt` steps and generated UI nodes are validated against fixed schemas:
+  capability whitelist, max 12 rows, keys must exist in the tool output, numeric value
+  key required for charts. Generated rows must come from tool results, not invention.
+- Model routing per task: Meta Model API for chat generation, SubQ for decisions and
+  classification, Reducto for document parsing, Deepgram for speech, SAM 3.1 for vision.
+
+### Document AI
+
+- Upload → Neon object storage (S3-compatible, presigned URLs) → Reducto parse → LLM
+  classification and field extraction → normalized rows.
+- Menus become recipes, ingredients, and prices; invoices become invoices, line items,
+  suppliers, and inventory items.
+- Streaming ingestion emits per-step spans and progress events.
+
+### Vision and voice
+
+- SAM 3.1 live segmentation over WebSocket: latest-frame-wins, 3 FPS default (max 5),
+  stable track IDs, boxes, confidence, SVG masks.
+- Voice assistant over WebSocket: Deepgram streaming STT (nova-3) and TTS (flux).
+
+### Observability and evaluation
+
+- Postgres tables for conversations, messages, artifacts, traces, spans, and scores
+  (`ai_scores` with `user` / `system` / `evaluator` sources).
+- Spans capture model, provider, prompt/completion/total tokens, cost in USD, latency,
+  and first-token latency.
+- Uptime, latency history, and incidents are computed from traces and exposed in the
+  Data workspace and as tools the assistant can query.
+
+## Multi-tenant security
+
+- Row-level security on every table that carries `restaurant_id` (64 of 70 public
+  tables; the rest are global catalogs, auth state, and migration bookkeeping).
+- The API connects as `chefvision_app`, a role without `SUPERUSER` or `BYPASSRLS`.
+  Cross-tenant reads fail in the database, including the read-only DB explorer.
+  `app.bypass_rls` is ignored unless the connecting role is privileged.
+- Pre-tenant work (signup, login, public restaurant list, RBAC bootstrap, scheduled
+  scans) goes through narrow `SECURITY DEFINER` functions.
+- Startup fails if `DATABASE_URL` is privileged.
+- Auth: JWT (shared secret or JWKS), RBAC roles and permissions, membership context
+  resolved in one query. Signup creates an empty restaurant shell immediately;
+  onboarding stores each step's raw response in `onboarding_interactions`.
+
+## Architecture
+
+```
+product/web        Next.js App Router (React 19, Tailwind v4, motion, d3 charts)
+product/api        FastAPI modular monolith
+  app/core/        config, auth, DB session, request context
+  app/services/    15 services, each with its own router, service layer, models, tables
+      assistant    chat, tool registry, generative UI, voice, SAM 3.1
+      agents       AgentSpec, Temporal / Redis / RabbitMQ runtime
+      menu         uploads → object storage → Reducto → LLM → recipes
+      accounting   invoices, suppliers, purchase orders, price history
+      inventory    stock, counts, par levels, checklists, equipment
+      forecasting  food cost, labor, sales mix, dish margin reports
+      timesheet    schedules, shifts, announcements
+      access/auth  RBAC, memberships, tenant context
+      data/traces  DB explorer, traces, uptime, connectors
+  infra/sql/       28 numbered migrations
 ```
 
-### Data Pipeline & Workflow
+Services do not import each other's internals; shared code stays in `app/core`.
 
-1. **Image Capture & OCR Extraction (`Ocr-Model-1/`)**:
-   * Preprocesses invoice photos using OpenCV (grayscale conversion, cubic scaling, Gaussian blur, and OTSU binarization).
-   * Runs Tesseract OCR (`--psm 6`) and reconstructs line geometry.
-   * Extracts vendor names, invoice dates, totals, and line items (quantities, units, unit prices) with heuristic confidence flags.
-2. **Human-in-the-Loop Review**:
-   * The manager reviews the extracted receipt in the UI and corrects any flagged low-confidence fields before saving.
-3. **Async Normalization Queue (`server/apps/api/`)**:
-   * The Express API stores the receipt and enqueues a background processing job in Redis. Real-time updates are streamed to the frontend via Server-Sent Events (SSE).
-4. **Hybrid Ingredient Normalization (`server/apps/normalizer/`)**:
-   * **Step 1 (Alias Lookup):** Checks a persistent alias table for exact vendor-specific overrides.
-   * **Step 2 (Vector Retrieval):** Generates 384-dimensional dense vectors using `@huggingface/transformers` (`all-MiniLM-L6-v2-ONNX`) and retrieves top candidates from PostgreSQL using cosine distance (`<=>`).
-   * **Step 3 (Hybrid Scoring):** Blends semantic similarity, Jaro-Winkler string similarity, and token overlap into a single confidence score.
-   * **Step 4 (Routing):**
-     * **Auto-Commit:** Automatically maps to the catalog and increments current on-hand inventory.
-     * **Needs Review:** Flagged for manual confirmation in the dashboard.
-     * **New Ingredient:** Creates an inactive placeholder entry for admin cataloging.
-5. **Recipe & Event-Driven Reordering**:
-   * Recipes define per-serving ingredient quantities.
-   * Upcoming catering events scale recipe requirements by guest count.
-   * The planning engine aggregates total demand, compares it against the inventory ledger, and outputs an actionable shortage reorder list (exportable to CSV or Excel).
-
----
-
-## Screenshots
-
-### Dashboard
-Overview of scanned receipts, monthly spend metrics, and pending review tasks.
-![Dashboard](docs/screenshots/dashboard.png)
-
-### Scan Receipt
-Upload or capture an invoice photo; OCR extracts vendor, date, and line items with confidence badges.
-![Scan Receipt](docs/screenshots/scan-receipt.png)
-
-### Manual Entry
-Fallback screen to enter vendor invoices, receipts, and line items manually.
-![Manual Entry](docs/screenshots/manual-entry.png)
-
-### Inventory Ledger
-Real-time on-hand ingredient stock updated automatically from processed receipts, with Excel export.
-![Inventory](docs/screenshots/inventory.png)
-
-### Recipes
-Custom restaurant recipes with per-serving ingredient quantities used for usage and costing calculations.
-![Recipes](docs/screenshots/recipes.png)
-
-### Events
-Event-based demand planning for banquets, catering orders, and daily seatings.
-![Events](docs/screenshots/events.png)
-
-### Monthly View
-Calendar visualization of scheduled events and weekly aggregated ingredient requirements.
-![Monthly View](docs/screenshots/monthly-view.png)
-
-### Check & Reorder
-Live inventory matched against planned event needs, highlighting stockouts and generating reorder lists.
-![Check & Reorder](docs/screenshots/check-reorder.png)
-
----
-
-## Repository Structure
-
-```text
-ChefVision-AI/
-├── frontend/               # React 19 + Vite frontend application
-│   ├── src/pages/          # Scan, Inventory, Recipes, Events, Reorder, Dashboard
-│   └── src/lib/            # API client, state management, shortage calculation
-├── server/
-│   ├── apps/api/           # Express REST API, auth (JWT/scrypt), Redis job queue
-│   ├── apps/normalizer/    # ML normalization service (MiniLM ONNX + pgvector)
-│   ├── infra/              # Docker Compose and cloud deployment configurations
-│   ├── packages/shared/    # Shared TypeScript contracts, interfaces, and schemas
-│   ├── sql/                # PostgreSQL schema migrations (pgvector, tables, seeds)
-│   └── scripts/            # Database migration and evaluation scripts
-├── Ocr-Model-1/            # FastAPI microservice running OpenCV & Tesseract OCR
-├── product/                  # Product workspace
-│   ├── web/                  #   Next.js app (UI prototype & design workspace)
-│   └── server/               #   Spring Boot backend microservices (Java)
-└── docs/screenshots/       # Application screenshots and demo assets
-```
-
----
-
-## Quick Start (Docker Compose)
-
-### Prerequisites
-* [Docker Desktop](https://www.docker.com/) (Compose v2)
-* At least 4 GB of free RAM for running OCR and ONNX embedding models
-
-### 1. Configure Environment
-```bash
-cp server/infra/.env.example server/infra/.env
-```
-Open `server/infra/.env` and ensure `JWT_SECRET` is set to a secure string of at least 32 characters:
-```env
-JWT_SECRET=replace-with-a-random-secret-key-at-least-32-chars
-DATABASE_URL=postgresql://chefvision:chefvision@db:5432/chefvision
-REDIS_URL=redis://redis:6379
-NORMALIZER_URL=http://normalizer:4001
-PORT=4000
-```
-
-### 2. Launch the Stack
-```bash
-docker compose -f server/infra/docker-compose.yml up --build
-```
-Compose will:
-1. Start PostgreSQL 16 with the `pgvector` extension.
-2. Execute all SQL migrations in order (`server/sql/`).
-3. Start Redis, the Express API, the Normalizer service, the FastAPI OCR engine, and the React frontend.
-
-### 3. Open the Application
-Navigate to **[http://localhost:5173](http://localhost:5173)** in your browser.
-
-**Development Seed Accounts:**
-* **Restaurant Owner:** `owner@chefvision.test` (Password: `ChefVisionDemo!2026`)
-* **Platform Admin:** `admin@chefvision.test` (Password: `ChefVisionDemo!2026`)
-
-*(To connect to a managed cloud database like Neon instead of local PostgreSQL, set `DATABASE_URL` to your connection string and `DATABASE_SSL=require` in `server/infra/.env`).*
-
----
-
-## Verification & Automated Tests
-
-To run the complete test suite across all services:
+## Run locally
 
 ```bash
-# 1. Frontend tests & linting
-cd frontend && npm ci && npm run lint && npm test && npm run build
+# web
+cd product/web && npm install && npm run dev
 
-# 2. Server API and Normalizer unit tests
-cd ../server && npm ci && npm run build && npm test
-
-# 3. OCR service test suite
-cd ../Ocr-Model-1 && python3 -m unittest discover -p 'test_*.py'
-
-# 4. Verify Docker Compose configuration
-cd .. && JWT_SECRET=test-secret-at-least-32-characters-long docker compose -f server/infra/docker-compose.yml config --quiet
+# api
+cd product/api
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env            # DATABASE_URL, DATABASE_ADMIN_URL, model API keys
+python scripts/setup_runtime_role.py
+python scripts/apply_migrations.py
+uvicorn app.main:app --reload
 ```
 
----
+From the repo root: `npm run dev`, `npm run build`. On Neon: `neon deploy`, then
+`neon env pull --role-name chefvision_app`.
 
-## Benchmark Results
+## Tests and checks
 
-The system was evaluated against a synthetic benchmark dataset designed to replicate real-world supplier invoice noise (scanner skew, OCR character confusion, merged words, and header artifacts):
+```bash
+cd product/api
+pytest                          # 110 collected: tenant isolation, auth/RBAC, agent specs, tools, uploads, traces
+python scripts/check_schema_drift.py
+python scripts/audit_raw_sql.py
+```
 
-* **Invoices Processed:** 1,000
-* **Total Line Items:** 10,511
-* **Completed Invoices:** 1,000 (100% completion, 0 unhandled failures)
-* **Canonical Ingredient Match Rate:** **86.52%**
-* **Routing Breakdown:**
-  * Auto-committed: 9,338 items (88.8%)
-  * Flagged for review: 978 items (9.3%)
-  * New ingredient placeholders: 41 items (0.4%)
+## Status
 
----
-
-## Roadmap
-
-- [ ] Upgrade Model 1 from Tesseract heuristics to Vision-Language / Document AI models (e.g., Donut or LayoutLMv3) for unstructured multi-column layouts.
-- [ ] Integrate time-series demand forecasting (LightGBM / Prophet) based on historical sales and weather/holiday factors.
-- [ ] Direct POS and vendor EDI integrations (Toast, Square, Sysco API).
----
-
-## License
-
-This project is licensed under the MIT License.
+- Working end to end: auth and onboarding, tenant isolation, assistant and tool
+  registry, menu upload pipeline, agent runtime, traces.
+- Next: embedding-based retrieval over documents and history (pgvector, hybrid search,
+  rerank), an offline eval suite with scored traces, and a hosted demo.
