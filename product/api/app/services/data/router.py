@@ -70,10 +70,12 @@ async def list_ai_traces(
     environment: str | None = None,
     started_after: datetime | None = None,
     started_before: datetime | None = None,
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
     return await traces.list_traces(
         session,
+        restaurant_id=context.restaurant_id,
         limit=limit,
         offset=offset,
         status=status,
@@ -88,18 +90,22 @@ async def list_ai_traces(
 @ai_tool(description="Read one AI trace with spans, scores, and messages", name="get_ai_trace")
 async def get_ai_trace(
     trace_id: UUID,
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    return await traces.get_trace(session, trace_id)
+    return await traces.get_trace(session, trace_id, restaurant_id=context.restaurant_id)
 
 
 @router.get("/uptime/summary")
 @ai_tool(description="Read observed AI uptime and latency for a recent window", name="get_uptime_summary")
 async def get_uptime_summary(
     window_hours: int = Query(default=24, ge=1, le=720),
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    return await uptime.uptime_summary(session, window_hours=window_hours)
+    return await uptime.uptime_summary(
+        session, restaurant_id=context.restaurant_id, window_hours=window_hours
+    )
 
 
 @router.get("/uptime/history")
@@ -107,18 +113,27 @@ async def get_uptime_summary(
 async def get_uptime_history(
     window_hours: int = Query(default=24, ge=1, le=720),
     bucket: str = Query(default="hour", pattern="^(hour|day)$"),
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    return await uptime.uptime_history(session, window_hours=window_hours, bucket=bucket)
+    return await uptime.uptime_history(
+        session,
+        restaurant_id=context.restaurant_id,
+        window_hours=window_hours,
+        bucket=bucket,
+    )
 
 
 @router.get("/uptime/incidents")
 @ai_tool(description="Read recent failed AI operations", name="get_recent_incidents")
 async def get_recent_incidents(
     limit: int = Query(default=25, ge=1, le=100),
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    return await uptime.recent_incidents(session, limit=limit)
+    return await uptime.recent_incidents(
+        session, restaurant_id=context.restaurant_id, limit=limit
+    )
 
 
 @router.get("/engine/connectors")

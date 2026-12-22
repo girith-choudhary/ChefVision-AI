@@ -17,7 +17,9 @@ from tests.auth_support import auth_headers, ensure_test_identity
 
 
 def database_settings():
-    parsed = urlparse(app.state.settings.database_url.replace("postgresql+asyncpg", "postgresql"))
+    parsed = urlparse(
+        app.state.settings.admin_database_url.replace("postgresql+asyncpg", "postgresql")
+    )
     return {
         "host": parsed.hostname,
         "port": parsed.port,
@@ -244,6 +246,10 @@ def test_all_service_endpoints_use_the_database_without_500s():
                         "app.services.forecasting.router.service.cost_performance_answer",
                         new=AsyncMock(return_value={}),
                     ),
+                    patch(
+                        "app.services.menu.service.process_menu",
+                        new=AsyncMock(return_value={"menu": {}, "recipes": []}),
+                    ),
                 ):
                     run_endpoint_matrix(client)
     finally:
@@ -253,9 +259,9 @@ def test_all_service_endpoints_use_the_database_without_500s():
 
 def run_endpoint_matrix(client):
         restaurant_id = ensure_restaurant()
-        ensure_test_identity(restaurant_id)
+        user_id = ensure_test_identity(restaurant_id)
         REQUEST_HEADERS.clear()
-        REQUEST_HEADERS.update(auth_headers(restaurant_id))
+        REQUEST_HEADERS.update(auth_headers(user_id))
         assert client.get("/health").status_code == 200
         unique = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}-{uuid.uuid4().hex[:6]}"
 
@@ -436,6 +442,7 @@ def run_endpoint_matrix(client):
             ("POST", "/menu/cost/purchase-lines"): {
                     "invoice_id": invoice_id, "item_id": item["id"], "quantity": 1, "unit_cost": 3,
             },
+            ("POST", "/menu/uploads"): None,
             ("POST", "/timesheet/announcements"): {
                 "title": f"Matrix {unique}", "body": "Matrix announcement", "created_by": "Endpoint matrix",
             },
@@ -444,6 +451,9 @@ def run_endpoint_matrix(client):
             ("POST", "/timesheet/shifts/1/assignment"): {"employee_id": 1},
             ("DELETE", "/timesheet/shifts/1/assignment"): None,
             ("PUT", f"/llm/kernel/files/{next(iter(STAGE_FILES))}"): {"code": "# endpoint matrix\n"},
+            ("POST", "/onboarding/interactions"): {
+                "step": "goals", "responses": {"goals": ["endpoint matrix"]},
+            },
         }
 
         for (method, path), payload in mutations.items():
@@ -455,7 +465,12 @@ def run_endpoint_matrix(client):
             for name, value in ids.items():
                 filled_path = filled_path.replace("{" + name + "}", str(value))
             if payload is None:
-                files = {"file": ("matrix.txt", b"", "text/plain")} if "upload" in path else {"files": ("matrix.png", b"", "image/png")}
+                if path == "/menu/uploads":
+                    files = [("files", ("matrix.png", b"menu", "image/png"))]
+                elif "upload" in path:
+                    files = {"file": ("matrix.txt", b"", "text/plain")}
+                else:
+                    files = {"files": ("matrix.png", b"", "image/png")}
                 request(client, method, filled_path, files=files)
             else:
                 request(client, method, filled_path, json=payload)

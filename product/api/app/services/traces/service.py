@@ -57,11 +57,16 @@ async def start_chat_turn(
         return None
 
     try:
+        context = current_request_context()
+        restaurant_id = context.restaurant_id if context else None
         conversation = await session.get(AIConversation, conversation_id) if conversation_id else None
+        # Never resume a conversation owned by another tenant; fall through and
+        # start a fresh conversation for the current tenant instead.
+        if conversation is not None and conversation.restaurant_id != restaurant_id:
+            conversation = None
         if conversation is None:
-            context = current_request_context()
             conversation = AIConversation(
-                restaurant_id=context.restaurant_id if context else None,
+                restaurant_id=restaurant_id,
                 channel=channel,
                 title=message[:160] or None,
                 metadata_=metadata or {},
@@ -305,9 +310,17 @@ def _span_summary(span: AISpan) -> dict:
     }
 
 
-async def get_ai_traces(session: AsyncSession, *, limit: int = 50) -> list[dict]:
+async def get_ai_traces(
+    session: AsyncSession, *, restaurant_id: int, limit: int = 50
+) -> list[dict]:
+    scoped_conversations = select(AIConversation.id).where(
+        AIConversation.restaurant_id == restaurant_id
+    )
     traces = (await session.scalars(
-        select(AITrace).order_by(AITrace.started_at.desc()).limit(limit)
+        select(AITrace)
+        .where(AITrace.conversation_id.in_(scoped_conversations))
+        .order_by(AITrace.started_at.desc())
+        .limit(limit)
     )).all()
     if not traces:
         return []
@@ -363,10 +376,15 @@ async def get_ai_traces(session: AsyncSession, *, limit: int = 50) -> list[dict]
     ]
 
 
-async def get_chat_sessions(session: AsyncSession, *, limit: int = 100) -> list[dict]:
+async def get_chat_sessions(
+    session: AsyncSession, *, restaurant_id: int, limit: int = 100
+) -> list[dict]:
     conversations = (await session.scalars(
         select(AIConversation)
-        .where(AIConversation.channel.in_(["chat", "voice"]))
+        .where(
+            AIConversation.restaurant_id == restaurant_id,
+            AIConversation.channel.in_(["chat", "voice"]),
+        )
         .order_by(AIConversation.created_at.desc())
         .limit(limit)
     )).all()

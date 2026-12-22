@@ -139,7 +139,11 @@ const uvicorn = existsSync(path.join(apiDir, ".venv/bin/uvicorn"))
   ? path.join(apiDir, ".venv/bin/uvicorn")
   : "uvicorn";
 
-const api = spawnManaged(uvicorn, ["app.main:app", "--port", "8000"], { cwd: apiDir });
+const api = spawnManaged(
+  uvicorn,
+  ["app.main:app", "--port", "8000", "--reload"],
+  { cwd: apiDir },
+);
 monitorCriticalChild(api, "API");
 monitorOutput(api, () => {});
 

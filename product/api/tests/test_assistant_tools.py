@@ -31,10 +31,10 @@ def test_stream_route_ignores_page_scope(monkeypatch):
         yield 'data: {"done":true}\n\ndata: [DONE]\n\n'
 
     monkeypatch.setattr(tools, "stream_chat", stream_chat)
-    ensure_test_identity(3)
+    user_id = ensure_test_identity(3)
     response = client.post(
         "/assistant/chat/stream",
-        headers=auth_headers(3),
+        headers=auth_headers(user_id),
         json={"message": "Show unpaid invoices", "page_id": "accounting"},
     )
 
@@ -53,10 +53,10 @@ def test_stream_route_defaults_page_id_to_all(monkeypatch):
     monkeypatch.setattr(tools, "stream_chat", stream_chat)
     client = TestClient(app)
 
-    ensure_test_identity(3)
+    user_id = ensure_test_identity(3)
     response = client.post(
         "/assistant/chat/stream",
-        headers=auth_headers(3),
+        headers=auth_headers(user_id),
         json={"message": "hi"},
     )
 

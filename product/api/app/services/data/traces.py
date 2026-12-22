@@ -8,9 +8,16 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-async def _require_trace(session: AsyncSession, trace_id: UUID) -> dict:
+async def _require_trace(
+    session: AsyncSession, trace_id: UUID, *, restaurant_id: int
+) -> dict:
     result = await session.execute(
-        text("SELECT * FROM ai_traces WHERE id = :trace_id"), {"trace_id": trace_id}
+        text(
+            "SELECT t.* FROM ai_traces t "
+            "JOIN ai_conversations c ON c.id = t.conversation_id "
+            "WHERE t.id = :trace_id AND c.restaurant_id = :restaurant_id"
+        ),
+        {"trace_id": trace_id, "restaurant_id": restaurant_id},
     )
     row = result.mappings().first()
     if row is None:
@@ -21,6 +28,7 @@ async def _require_trace(session: AsyncSession, trace_id: UUID) -> dict:
 async def list_traces(
     session: AsyncSession,
     *,
+    restaurant_id: int,
     limit: int,
     offset: int,
     status: str | None,
@@ -30,8 +38,15 @@ async def list_traces(
     started_before: datetime | None,
 ) -> dict:
     """List traces with stable pagination and common observability filters."""
-    clauses = []
-    parameters: dict = {"limit": limit, "offset": offset}
+    clauses = [
+        "conversation_id IN ("
+        "SELECT id FROM ai_conversations WHERE restaurant_id = :restaurant_id)"
+    ]
+    parameters: dict = {
+        "limit": limit,
+        "offset": offset,
+        "restaurant_id": restaurant_id,
+    }
     if status:
         if status not in {"running", "success", "error"}:
             raise HTTPException(400, "Invalid trace status")
@@ -50,7 +65,7 @@ async def list_traces(
         clauses.append("started_at <= :started_before")
         parameters["started_before"] = started_before
 
-    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    where = " WHERE " + " AND ".join(clauses)
     total = await session.execute(
         text("SELECT COUNT(*) FROM ai_traces" + where), parameters
     )
@@ -66,9 +81,11 @@ async def list_traces(
     return {"limit": limit, "offset": offset, "total": total.scalar_one(), "traces": traces}
 
 
-async def get_trace(session: AsyncSession, trace_id: UUID) -> dict:
+async def get_trace(
+    session: AsyncSession, trace_id: UUID, *, restaurant_id: int
+) -> dict:
     """Return a trace with its messages, spans, and scores."""
-    trace = await _require_trace(session, trace_id)
+    trace = await _require_trace(session, trace_id, restaurant_id=restaurant_id)
     spans_result = await session.execute(
         text(
             "SELECT id, parent_span_id, span_kind, name, status, input, output, error, "

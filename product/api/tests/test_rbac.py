@@ -47,10 +47,12 @@ def test_public_and_authenticated_routes_are_explicit():
     assert policy_for("POST", "/auth/signup") == PUBLIC
     assert policy_for("GET", "/auth/context") == AUTHENTICATED
     assert policy_for("POST", "/auth/logout") == AUTHENTICATED
-    assert policy_for("GET", "/menu/status") == "menu.status.read"
+    assert policy_for("GET", "/onboarding") == AUTHENTICATED
+    assert policy_for("POST", "/onboarding/interactions") == AUTHENTICATED
+    assert policy_for("GET", "/menu") == "menu.read"
 
 
-async def _create_member(external_id: str) -> tuple[int, int, int]:
+async def _create_member(email_prefix: str) -> tuple[int, int, int]:
     connection = await asyncpg.connect(**database_settings())
     try:
         await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
@@ -59,9 +61,8 @@ async def _create_member(external_id: str) -> tuple[int, int, int]:
             f"RBAC Test {uuid.uuid4().hex[:8]}",
         )
         user_id = await connection.fetchval(
-            "INSERT INTO users (external_id, email) VALUES ($1, $2) RETURNING id",
-            external_id,
-            f"{external_id}@example.test",
+            "INSERT INTO users (email) VALUES ($1) RETURNING id",
+            f"{email_prefix}@example.test",
         )
         membership_id = await connection.fetchval(
             "INSERT INTO restaurant_memberships (user_id, restaurant_id, role) "
@@ -130,20 +131,17 @@ async def _create_role(restaurant_id: int, name: str, key: str) -> int:
         await connection.close()
 
 
-def _headers(external_id: str, restaurant_id: int, secret: str) -> dict[str, str]:
+def _headers(user_id: int, secret: str) -> dict[str, str]:
     token = jwt.encode(
-        {"sub": external_id, "exp": datetime.now(UTC) + timedelta(minutes=5)},
+        {"sub": str(user_id), "exp": datetime.now(UTC) + timedelta(minutes=5)},
         secret,
         algorithm="HS256",
     )
-    return {
-        "Authorization": f"Bearer {token}",
-        "X-Restaurant-ID": str(restaurant_id),
-    }
+    return {"Authorization": f"Bearer {token}"}
 
 
 def test_member_access_is_least_privilege_and_roles_compose(monkeypatch):
-    external_id = f"rbac-test-{uuid.uuid4().hex}"
+    email_prefix = f"rbac-test-{uuid.uuid4().hex}"
     secret = "rbac-test-secret-that-is-at-least-32-bytes"
     monkeypatch.setattr(app.state.settings, "auth_jwt_secret", secret)
     monkeypatch.setattr(app.state.settings, "auth_jwt_algorithm", "HS256")
@@ -151,15 +149,15 @@ def test_member_access_is_least_privilege_and_roles_compose(monkeypatch):
     monkeypatch.setattr(app.state.settings, "auth_jwt_audience", "")
 
     async def scenario():
-        user_id, restaurant_id, membership_id = await _create_member(external_id)
+        user_id, restaurant_id, membership_id = await _create_member(email_prefix)
         try:
-            headers = _headers(external_id, restaurant_id, secret)
+            headers = _headers(user_id, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 # No role and no grant: default deny.
-                assert (await client.get("/menu/status", headers=headers)).status_code == 403
+                assert (await client.get("/menu", headers=headers)).status_code == 403
 
-                role_id = await _create_role(restaurant_id, "Line Cook", "menu.status.read")
+                role_id = await _create_role(restaurant_id, "Line Cook", "menu.read")
                 connection = await asyncpg.connect(**database_settings())
                 try:
                     await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
@@ -175,16 +173,16 @@ def test_member_access_is_least_privilege_and_roles_compose(monkeypatch):
                 finally:
                     await connection.close()
 
-                assert (await client.get("/menu/status", headers=headers)).status_code == 200
+                assert (await client.get("/menu", headers=headers)).status_code == 200
                 context = (await client.get("/auth/context", headers=headers)).json()
                 assert context["roles"] == ["Line Cook"]
-                assert "menu.status.read" in context["permissions"]
+                assert "menu.read" in context["permissions"]
 
                 # A direct deny overrides the role grant.
-                await _grant(membership_id, restaurant_id, user_id, "menu.status.read", "deny")
-                assert (await client.get("/menu/status", headers=headers)).status_code == 403
+                await _grant(membership_id, restaurant_id, user_id, "menu.read", "deny")
+                assert (await client.get("/menu", headers=headers)).status_code == 403
                 context = (await client.get("/auth/context", headers=headers)).json()
-                assert "menu.status.read" not in context["permissions"]
+                assert "menu.read" not in context["permissions"]
         finally:
             await _delete_member(user_id, restaurant_id)
 
@@ -197,7 +195,7 @@ def test_role_cannot_be_assigned_across_restaurants():
         first_user, first_restaurant, first_membership = await _create_member(f"rbac-a-{suffix}")
         second_user, second_restaurant, _ = await _create_member(f"rbac-b-{suffix}")
         try:
-            role_id = await _create_role(second_restaurant, "Other Tenant Role", "menu.status.read")
+            role_id = await _create_role(second_restaurant, "Other Tenant Role", "menu.read")
             connection = await asyncpg.connect(**database_settings())
             try:
                 await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")

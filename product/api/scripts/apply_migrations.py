@@ -19,27 +19,31 @@ import asyncpg
 
 API_ROOT = Path(__file__).resolve().parents[1]
 SQL_DIR = API_ROOT / "infra" / "sql"
+ENV_FILES = (API_ROOT / ".env", API_ROOT.parent.parent / ".env.local")
 LOCK_KEY = "chefvision-schema-migrations"
 OWN_TRANSACTION = re.compile(r"^\s*(?:BEGIN|COMMIT)\s*;", re.IGNORECASE | re.MULTILINE)
 
 
 def _dotenv_value(key: str) -> str | None:
-    env_path = API_ROOT / ".env"
-    if not env_path.exists():
-        return None
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
+    value = None
+    for env_path in ENV_FILES:
+        if not env_path.exists():
             continue
-        name, _, value = line.partition("=")
-        if name.strip() == key:
-            return value.strip().strip('"').strip("'")
-    return None
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            name, _, raw_value = line.partition("=")
+            if name.strip() == key:
+                value = raw_value.strip().strip('"').strip("'")
+    return value
 
 
 def default_database_url() -> str:
     return (
-        os.environ.get("DATABASE_URL")
+        os.environ.get("DATABASE_ADMIN_URL")
+        or _dotenv_value("DATABASE_ADMIN_URL")
+        or os.environ.get("DATABASE_URL")
         or _dotenv_value("DATABASE_URL")
         or "postgresql://localhost:5432/chefvision"
     )

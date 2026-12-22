@@ -52,4 +52,15 @@
   --palette-visual-warning: #fbbf24;
   --palette-visual-info: #38bdf8;
   --palette-visual-grid: rgb(255 255 255 / 0.12);
+
+  /* Landing (neoclassical): ink, parchment and gilt. */
+  --palette-landing-bg: #100e0a;
+  --palette-landing-panel: #191510;
+  --palette-landing-fg: #efe7d2;
+  --palette-landing-muted: #b3a488;
+  --palette-landing-border: rgb(239 231 210 / 0.16);
+  --palette-landing-gilt: #c9a34d;
+  --palette-landing-gilt-strong: #e2c06d;
+  --palette-landing-gilt-soft: rgb(201 163 77 / 0.14);
+  --palette-landing-gilt-foreground: #100e0a;
 }

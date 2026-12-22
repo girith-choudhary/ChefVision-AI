@@ -20,38 +20,36 @@ import {
 
 export type AuthUser = {
   id: number;
-  username: string;
+  email: string;
   display_name: string;
-  restaurant_id: number;
+  restaurant_id: number | null;
   restaurant_name: string | null;
-  role: string;
+  role: string | null;
+  onboarding_completed: boolean;
+  onboarding_next_step: string | null;
 };
 
 type AuthContextValue = {
   ready: boolean;
   token: string | null;
   user: AuthUser | null;
-  login: (username: string, password: string) => Promise<void>;
-  signup: (username: string, password: string, restaurantId: number) => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  signup: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  updateUser: (patch: Partial<AuthUser>) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 async function submitCredentials(
   mode: "login" | "signup",
-  username: string,
+  email: string,
   password: string,
-  restaurantId?: number,
 ): Promise<{ access_token: string; user: AuthUser }> {
   const response = await apiRequest(`/auth/${mode}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      username,
-      password,
-      ...(restaurantId === undefined ? {} : { restaurant_id: restaurantId }),
-    }),
+    body: JSON.stringify({ email, password }),
   });
 
   if (!response.ok) {
@@ -87,8 +85,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const authenticate = useCallback(
-    async (mode: "login" | "signup", username: string, password: string, restaurantId?: number) => {
-      const payload = await submitCredentials(mode, username, password, restaurantId);
+    async (mode: "login" | "signup", email: string, password: string) => {
+      const payload = await submitCredentials(mode, email, password);
       writeToken(payload.access_token);
       writeUser(payload.user);
       setToken(payload.access_token);
@@ -98,12 +96,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const login = useCallback(
-    (username: string, password: string) => authenticate("login", username, password),
+    (email: string, password: string) => authenticate("login", email, password),
     [authenticate],
   );
   const signup = useCallback(
-    (username: string, password: string, restaurantId: number) =>
-      authenticate("signup", username, password, restaurantId),
+    (email: string, password: string) => authenticate("signup", email, password),
     [authenticate],
   );
   const logout = useCallback(async () => {
@@ -121,10 +118,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setUser(null);
   }, []);
+  const updateUser = useCallback((patch: Partial<AuthUser>) => {
+    setUser((current) => {
+      if (!current) return current;
+      const next = { ...current, ...patch };
+      writeUser(next);
+      return next;
+    });
+  }, []);
 
   const value = useMemo(
-    () => ({ ready, token, user, login, signup, logout }),
-    [ready, token, user, login, signup, logout],
+    () => ({ ready, token, user, login, signup, logout, updateUser }),
+    [ready, token, user, login, signup, logout, updateUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

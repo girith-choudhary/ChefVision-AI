@@ -4,12 +4,12 @@ from pydantic import BaseModel, Field
 
 
 class Credentials(BaseModel):
-    username: str = Field(min_length=3, max_length=64, pattern=r"^[A-Za-z0-9._-]+$")
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[A-Za-z0-9._@+-]+$")
     password: str = Field(min_length=8, max_length=128)
 
 
 class SignupRequest(Credentials):
-    restaurant_id: int | None = None
+    pass
 
 
 class LoginRequest(Credentials):
@@ -23,11 +23,13 @@ class RestaurantOption(BaseModel):
 
 class AuthUser(BaseModel):
     id: int
-    username: str
+    email: str
     display_name: str
-    restaurant_id: int
+    restaurant_id: int | None
     restaurant_name: str | None
-    role: str
+    role: str | None
+    onboarding_completed: bool
+    onboarding_next_step: str | None
 
 
 class AuthResponse(BaseModel):

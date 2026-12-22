@@ -12,11 +12,25 @@ mechanical change, not a rewrite.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env          # set DATABASE_URL (Neon pooled URL)
+cp .env.example .env          # set DATABASE_URL and DATABASE_ADMIN_URL
+python scripts/setup_runtime_role.py  # create the restricted runtime role
 uvicorn app.main:app --reload
 ```
 
 Docs at http://localhost:8000/docs · Health at /health
+
+## Neon
+
+The API loads `api/.env` first and the repository-root `.env.local` second, so
+Neon-pulled values override local defaults. After `neon deploy`, pull the
+restricted runtime connection string:
+
+```bash
+neon env pull --role-name chefvision_app
+```
+
+Keep `DATABASE_ADMIN_URL` set to the unpooled owner URL for migrations; the app
+refuses to start if `DATABASE_URL` connects with `SUPERUSER` or `BYPASSRLS`.
 
 ## Services
 
@@ -47,6 +61,35 @@ python scripts/audit_raw_sql.py                # raw SQL columns vs live schema
 
 CI (`.github/workflows/api-schema.yml`) builds a fresh Postgres from the
 migrations and fails on new drift or on raw SQL that references missing columns.
+
+## Tenant isolation
+
+Every tenant table has row-level security, and the request session sets
+`app.restaurant_id` and `app.user_id` on each transaction. The API connects
+with a restricted login role (`chefvision_app`) that has neither `SUPERUSER`
+nor `BYPASSRLS`, so the database itself rejects cross-tenant reads — including
+the Data → DB explorer. `app_rls_bypassed()` only honors `app.bypass_rls` for
+privileged roles, so the runtime connection cannot opt out of RLS.
+
+Two URLs are required:
+
+- `DATABASE_URL` — the restricted runtime role. This is the only connection the
+  API process uses.
+- `DATABASE_ADMIN_URL` — the database owner, used only by migrations, schema
+  scripts, and test fixtures. On Neon this is the owner role (e.g.
+  `neondb_owner`); do not use it for the application.
+
+Create or repair the runtime role with:
+
+```bash
+python scripts/setup_runtime_role.py --role chefvision_app
+```
+
+The few operations that legitimately cross tenants before a tenant context
+exists (signup, email login, the public restaurant list, RBAC bootstrap, and
+the scheduled checklist scan) run through narrow `SECURITY DEFINER` functions
+defined in `023_runtime_rls_enforcement.sql`; they are not exposed as generic
+bypasses.
 
 ## Live segmentation
 

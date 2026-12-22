@@ -84,10 +84,11 @@ async def infer_session_title(
     session: AsyncSession,
     conversation_id: UUID,
     *,
+    restaurant_id: int,
     provider: MetaProvider = DEFAULT_PROVIDER,
 ) -> str | None:
     conversation = await session.get(AIConversation, conversation_id)
-    if conversation is None:
+    if conversation is None or conversation.restaurant_id != restaurant_id:
         return None
 
     message_filters = [AIMessage.conversation_id == conversation_id]

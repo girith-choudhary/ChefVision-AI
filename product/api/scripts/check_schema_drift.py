@@ -35,6 +35,7 @@ MODEL_MODULES = (
     "app.services.agents.models",
     "app.services.inventory.models",
     "app.services.menu.models",
+    "app.services.onboarding.models",
     "app.services.timesheet.models",
     "app.services.traces.models",
 )
@@ -189,7 +190,7 @@ async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE)
     parser.add_argument("--sql-dir", type=Path, default=API_ROOT / "infra" / "sql")
-    parser.add_argument("--database-url", default=settings.database_url)
+    parser.add_argument("--database-url", default=settings.admin_database_url)
     args = parser.parse_args()
 
     load_metadata()

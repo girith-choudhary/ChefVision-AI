@@ -16,10 +16,7 @@ from fastapi import HTTPException, status
 @dataclass(frozen=True, slots=True)
 class RequestContext:
     user_id: int
-    external_user_id: str
-    tenant_id: int
     restaurant_id: int
-    restaurant_ids: frozenset[int]
     roles: frozenset[str]
     request_id: str
     permissions: frozenset[str] = frozenset()

@@ -3,9 +3,9 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.core.auth import get_request_context
+from app.core.auth import get_authenticated_user, get_request_context
 from app.core.config import settings
-from app.core.db import engine
+from app.core.db import assert_unprivileged_runtime_role, engine
 from app.core.route_policies import catalog_for_app
 from app.services import assistant, data
 from app.services.access import models as access_models  # noqa: F401 — registers tables
@@ -33,6 +33,8 @@ from app.services.inventory.router import router as inventory_router
 from app.services.llm.decision.router import router as llm_decision_router
 from app.services.llm.kernel.router import router as llm_kernel_router
 from app.services.menu import models as menu_models  # noqa: F401 — registers tables
+from app.services.onboarding import models as onboarding_models  # noqa: F401 — registers tables
+from app.services.onboarding.router import router as onboarding_router
 from app.services.system.router import router as system_router
 from app.services.system.router import health_router
 from app.services.traces import models as traces_models  # noqa: F401 — registers tables
@@ -41,6 +43,7 @@ from app.services.traces.router import router as traces_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await assert_unprivileged_runtime_role()
     await bootstrap_access(sorted(catalog_for_app(app)))
     if settings.checklists_scheduler_enabled:
         await start_checklists_scheduler()
@@ -83,6 +86,11 @@ app.add_middleware(
 )
 
 app.include_router(auth_router, prefix="/auth")
+app.include_router(
+    onboarding_router,
+    prefix="/onboarding",
+    dependencies=[Depends(get_authenticated_user)],
+)
 app.include_router(access_router, prefix="/access", dependencies=[Depends(get_request_context)])
 app.include_router(inventory_router, prefix="/inventory", dependencies=[Depends(get_request_context)])
 app.include_router(data_router, prefix="/data", dependencies=[Depends(get_request_context)])

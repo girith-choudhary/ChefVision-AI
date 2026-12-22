@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from typing import Annotated
 from uuid import uuid4
 
@@ -24,6 +25,7 @@ from app.core.context import (
     set_current_request_context,
 )
 from app.core.db import get_raw_session
+from app.services.onboarding.constants import REQUIRED_STEPS
 
 _JWKS_CLIENT: jwt.PyJWKClient | None = None
 
@@ -95,6 +97,17 @@ def decode_bearer_token(authorization: str | None) -> tuple[str, dict]:
     return token, _decode_token(token)
 
 
+def _token_user_id(claims: dict) -> int:
+    try:
+        return int(str(claims["sub"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+
 async def _ensure_token_active(session: AsyncSession, token: str) -> None:
     revoked = (
         await session.execute(
@@ -110,28 +123,35 @@ async def _ensure_token_active(session: AsyncSession, token: str) -> None:
         )
 
 
-async def _resolve_context(
+@dataclass(frozen=True, slots=True)
+class AuthenticatedUser:
+    id: int
+    email: str
+    display_name: str
+
+
+async def get_authenticated_user(
     connection: HTTPConnection,
-    authorization: str | None,
-    selected_restaurant_id: int | None,
-    session: AsyncSession,
-) -> RequestContext:
+    session: AsyncSession = Depends(get_raw_session),
+    authorization: Annotated[str | None, Header()] = None,
+) -> AuthenticatedUser:
+    """Authenticate a user without requiring restaurant onboarding to be done."""
+
     token = _bearer_token(authorization)
     claims = _decode_token(token)
     await _ensure_token_active(session, token)
-    external_user_id = str(claims["sub"])
+    user_id = _token_user_id(claims)
     await session.execute(
-        text("SELECT set_config('app.external_user_id', :external_id, true)"),
-        {"external_id": external_user_id},
+        text("SELECT set_config('app.user_id', :user_id, true)"),
+        {"user_id": str(user_id)},
     )
-
     user = (
         await session.execute(
             text(
-                "SELECT id FROM users "
-                "WHERE external_id = :external_id AND active = true"
+                "SELECT id, email, display_name FROM users "
+                "WHERE id = :user_id AND active = true"
             ),
-            {"external_id": external_user_id},
+            {"user_id": user_id},
         )
     ).first()
     if user is None:
@@ -139,58 +159,106 @@ async def _resolve_context(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authenticated user is not registered in ChefVision",
         )
-    await session.execute(
-        text("SELECT set_config('app.user_id', :user_id, true)"),
-        {"user_id": str(user.id)},
+    enforce_route_policy(
+        connection,
+        RequestContext(
+            user_id=user.id,
+            restaurant_id=0,
+            roles=frozenset(),
+            request_id=connection.headers.get("x-request-id") or uuid4().hex,
+        ),
+    )
+    return AuthenticatedUser(
+        id=user.id,
+        email=user.email or "",
+        display_name=user.display_name,
     )
 
-    memberships = (
+
+async def _ensure_onboarding_complete(
+    session: AsyncSession, user_id: int, restaurant_id: int
+) -> None:
+    completed = set(
+        (
+            await session.execute(
+                text(
+                    "SELECT step FROM onboarding_interactions "
+                    "WHERE user_id = :user_id AND restaurant_id = :restaurant_id"
+                ),
+                {"user_id": user_id, "restaurant_id": restaurant_id},
+            )
+        ).scalars()
+    )
+    if completed:
+        if all(step in completed for step in REQUIRED_STEPS):
+            return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Complete onboarding before accessing the platform",
+        )
+    restaurant_name = (
+        await session.execute(
+            text("SELECT name FROM restaurants WHERE id = :restaurant_id"),
+            {"restaurant_id": restaurant_id},
+        )
+    ).scalar_one_or_none()
+    if restaurant_name is not None and not (restaurant_name or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Complete onboarding before accessing the platform",
+        )
+
+
+async def _resolve_context(
+    connection: HTTPConnection,
+    authorization: str | None,
+    session: AsyncSession,
+) -> RequestContext:
+    token = _bearer_token(authorization)
+    claims = _decode_token(token)
+    await _ensure_token_active(session, token)
+    user_id = _token_user_id(claims)
+    await session.execute(
+        text("SELECT set_config('app.user_id', :user_id, true)"),
+        {"user_id": str(user_id)},
+    )
+    resolved = (
         await session.execute(
             text(
-                "SELECT id, restaurant_id, role FROM restaurant_memberships "
-                "WHERE user_id = :user_id AND active = true "
-                "ORDER BY restaurant_id"
+                "SELECT u.id AS user_id, m.restaurant_id, m.id AS membership_id "
+                "FROM users u "
+                "LEFT JOIN restaurant_memberships m "
+                "  ON m.user_id = u.id AND m.active = true "
+                "WHERE u.id = :user_id AND u.active = true "
+                "ORDER BY m.restaurant_id "
+                "LIMIT 1"
             ),
-            {"user_id": user.id},
+            {"user_id": user_id},
         )
-    ).all()
-    if not memberships:
+    ).first()
+    if resolved is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated user is not registered in ChefVision",
+        )
+    if resolved.restaurant_id is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="The authenticated user has no restaurant membership",
         )
 
-    restaurant_ids = frozenset(row.restaurant_id for row in memberships)
-    if selected_restaurant_id is None:
-        if len(restaurant_ids) != 1:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="X-Restaurant-ID is required when the user belongs to multiple restaurants",
-            )
-        restaurant_id = next(iter(restaurant_ids))
-    else:
-        if selected_restaurant_id not in restaurant_ids:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="The authenticated user is not a member of the requested restaurant",
-            )
-        restaurant_id = selected_restaurant_id
-
     await session.execute(
         text("SELECT set_config('app.restaurant_id', :restaurant_id, true)"),
-        {"restaurant_id": str(restaurant_id)},
+        {"restaurant_id": str(resolved.restaurant_id)},
     )
-    membership_id = next(
-        row.id for row in memberships if row.restaurant_id == restaurant_id
+    await _ensure_onboarding_complete(
+        session, resolved.user_id, resolved.restaurant_id
     )
-    roles, permissions = await _load_access(session, membership_id)
+    roles, permissions = await _load_access(session, resolved.membership_id)
     request_id = connection.headers.get("x-request-id") or uuid4().hex
     return RequestContext(
-        user_id=user.id,
-        external_user_id=external_user_id,
-        tenant_id=restaurant_id,
-        restaurant_id=restaurant_id,
-        restaurant_ids=restaurant_ids,
+        user_id=resolved.user_id,
+        restaurant_id=resolved.restaurant_id,
         roles=roles,
         request_id=request_id,
         permissions=permissions,
@@ -249,35 +317,20 @@ async def get_request_context(
     connection: HTTPConnection,
     session: AsyncSession = Depends(get_raw_session),
     authorization: Annotated[str | None, Header()] = None,
-    selected_restaurant_id: Annotated[int | None, Header(alias="X-Restaurant-ID")] = None,
 ) -> AsyncIterator[RequestContext]:
     # Nested/internal calls inherit the ContextVar from the outer request, so
     # only the outermost request decodes the token and looks up memberships.
     existing = current_request_context()
     if existing is not None:
-        if (
-            selected_restaurant_id is not None
-            and selected_restaurant_id not in existing.restaurant_ids
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="The authenticated user is not a member of the requested restaurant",
-            )
         enforce_route_policy(connection, existing)
         connection.state.request_context = existing
         yield existing
         return
 
-    context = await _resolve_context(
-        connection, authorization, selected_restaurant_id, session
-    )
+    context = await _resolve_context(connection, authorization, session)
     enforce_route_policy(connection, context)
     token = set_current_request_context(context)
-    headers = {}
-    if authorization:
-        headers["Authorization"] = authorization
-    if selected_restaurant_id is not None:
-        headers["X-Restaurant-ID"] = str(selected_restaurant_id)
+    headers = {"Authorization": authorization} if authorization else {}
     headers_token = set_current_request_headers(headers) if headers else None
     connection.state.request_context = context
     try:

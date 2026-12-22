@@ -30,10 +30,7 @@ class _CapturingSession:
 def _context(restaurant_id: int = 3) -> RequestContext:
     return RequestContext(
         user_id=1,
-        external_user_id="test-user",
-        tenant_id=restaurant_id,
         restaurant_id=restaurant_id,
-        restaurant_ids=frozenset({restaurant_id}),
         roles=frozenset({"manager"}),
         request_id="test-request",
     )

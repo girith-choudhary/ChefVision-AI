@@ -1,107 +1,130 @@
 "use client";
 
-import { ArrowDownRight, ArrowUpRight } from "lucide-react";
-import { Area, AreaChart } from "@/components/charts/area-chart";
+import { useEffect, useState } from "react";
 import Bar from "@/components/charts/bar";
 import BarChart from "@/components/charts/bar-chart";
 import { BarXAxis } from "@/components/charts/bar-x-axis";
 import { BarYAxis } from "@/components/charts/bar-y-axis";
-import { ChartStatFlow } from "@/components/charts/chart-stat-flow";
 import { ChartTooltip } from "@/components/charts/tooltip/chart-tooltip";
-import { Grid } from "@/components/charts/grid";
-import { Line, LineChart } from "@/components/charts/line-chart";
+import MenuUpload from "./MenuUpload";
+import { apiGet } from "@/lib/api";
 
-const costFigures = [
-  { label: "Cost per cover", value: 8.42, prefix: "$", change: -2.1, detail: "Last 7 days" },
-  { label: "Food cost", value: 31.2, suffix: "%", change: 0.7, detail: "Target: 30%" },
-  { label: "Gross margin", value: 68.8, suffix: "%", change: -0.7, detail: "Menu average" },
-  { label: "Inventory turns", value: 4.8, suffix: "×", change: 2.4, detail: "Weekly pace" },
-];
+type RecipeCost = {
+  id: number;
+  name: string;
+  price: number;
+  cost_per_portion: number;
+  food_cost_percent: number | null;
+  contribution_margin: number;
+};
 
-const productMargins = [
-  { name: "Salmon", margin: 66.8 },
-  { name: "Risotto", margin: 72.4 },
-  { name: "Short Rib", margin: 58.2 },
-  { name: "Caesar", margin: 74.6 },
-  { name: "Burrata", margin: 69.8 },
-  { name: "Tiramisu", margin: 78.2 },
-];
+const currency = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+});
 
-const costTrend = [
-  { date: new Date("2026-11-27"), foodCost: 30.2, laborCost: 27.8 },
-  { date: new Date("2026-11-28"), foodCost: 31.6, laborCost: 28.2 },
-  { date: new Date("2026-11-29"), foodCost: 30.8, laborCost: 29.6 },
-  { date: new Date("2026-11-30"), foodCost: 32.4, laborCost: 28.8 },
-  { date: new Date("2026-12-01"), foodCost: 31.8, laborCost: 27.4 },
-  { date: new Date("2026-12-02"), foodCost: 30.6, laborCost: 26.8 },
-  { date: new Date("2026-12-03"), foodCost: 31.2, laborCost: 28.6 },
-];
+function marginPercent(cost: RecipeCost): number | null {
+  if (cost.price <= 0) return null;
+  return (cost.contribution_margin / cost.price) * 100;
+}
 
-const dishTurnover = [
-  { name: "Caesar Salad", turnover: 8.4 },
-  { name: "Salmon", turnover: 7.2 },
-  { name: "Short Rib", turnover: 6.8 },
-  { name: "Risotto", turnover: 5.6 },
-  { name: "Burrata", turnover: 4.9 },
-  { name: "Tiramisu", turnover: 3.8 },
-];
+function average(values: number[]): number | null {
+  if (values.length === 0) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
 
-function ChartCard({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <section className="rounded-xl border border-slate-100 bg-surface p-4 sm:p-5">
-      <div className="min-w-0">
-        <h2 className="font-display text-base font-semibold tracking-tight text-slate-900">{title}</h2>
-        <p className="mt-1 text-xs text-slate-500">{description}</p>
-      </div>
-      {children}
-    </section>
+    <article className="rounded-xl border border-app-border bg-app-panel p-4">
+      <p className="text-xs text-app-muted">{label}</p>
+      <p className="mt-1 font-display text-xl font-semibold tabular-nums text-app-fg">
+        {value}
+      </p>
+    </article>
   );
 }
 
 export default function CostPage() {
+  const [costs, setCosts] = useState<RecipeCost[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiGet<RecipeCost[]>("/menu")
+      .then((data) => {
+        if (!cancelled) setCosts(data);
+      })
+      .catch(() => {
+        if (!cancelled) setCosts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
+
+  if (loading) return null;
+
+  if (costs.length === 0) {
+    return <MenuUpload onUploaded={() => setReloadKey((key) => key + 1)} />;
+  }
+
+  const margins = costs.flatMap((cost) => {
+    const margin = marginPercent(cost);
+    return margin === null
+      ? []
+      : [{ name: cost.name, margin: Number(margin.toFixed(1)) }];
+  });
+  const avgFoodCost = average(
+    costs.flatMap((cost) =>
+      cost.food_cost_percent === null ? [] : [cost.food_cost_percent],
+    ),
+  );
+  const avgMargin = average(
+    costs.flatMap((cost) => {
+      const margin = marginPercent(cost);
+      return margin === null ? [] : [margin];
+    }),
+  );
+  const avgPortionCost = average(costs.map((cost) => cost.cost_per_portion));
+
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {costFigures.map((figure) => (
-          <article key={figure.label} className="rounded-xl border border-slate-100 bg-surface p-4">
-            <div className="flex items-start justify-between gap-2">
-              <ChartStatFlow
-                formatOptions={{ maximumFractionDigits: figure.value % 1 === 0 ? 0 : 1 }}
-                label={figure.label}
-                prefix={figure.prefix}
-                suffix={figure.suffix}
-                value={figure.value}
-                valueClassName="text-xl font-semibold text-slate-900"
-                labelClassName="text-app text-slate-500"
-              />
-              <span
-                className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-app font-bold ${
-                  figure.change >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"
-                }`}
-              >
-                {figure.change >= 0 ? <ArrowUpRight className="size-3" /> : <ArrowDownRight className="size-3" />}
-                {Math.abs(figure.change)}%
-              </span>
-            </div>
-            <p className="mt-3 text-app text-slate-400">{figure.detail}</p>
-          </article>
-        ))}
+        <Stat label="Menu items" value={String(costs.length)} />
+        <Stat
+          label="Avg cost per portion"
+          value={
+            avgPortionCost === null ? "—" : currency.format(avgPortionCost)
+          }
+        />
+        <Stat
+          label="Avg food cost"
+          value={avgFoodCost === null ? "—" : `${avgFoodCost.toFixed(1)}%`}
+        />
+        <Stat
+          label="Avg margin"
+          value={avgMargin === null ? "—" : `${avgMargin.toFixed(1)}%`}
+        />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <ChartCard title="Margin by product" description="Menu-average margin after live ingredient pricing and recipe yields.">
+      {margins.length > 0 ? (
+        <section className="rounded-xl border border-app-border bg-app-panel p-4 sm:p-5">
+          <div className="min-w-0">
+            <h2 className="font-display text-base font-semibold tracking-tight text-app-fg">
+              Margin by dish
+            </h2>
+            <p className="mt-1 text-xs text-app-muted">
+              Gross margin percentage after current ingredient costs.
+            </p>
+          </div>
           <BarChart
             aspectRatio="16 / 8"
             className="mt-4"
-            data={productMargins}
+            data={margins}
             margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
           >
             <Bar
@@ -109,75 +132,62 @@ export default function CostPage() {
               fill="var(--chart-1)"
               lineCap="round"
               showValue
-              valueLabelFormatter={(value) => `${value}%`}
+              valueLabelFormatter={(value) => `${value.toFixed(1)}%`}
             />
             <BarXAxis />
             <BarYAxis />
             <ChartTooltip />
           </BarChart>
-        </ChartCard>
+        </section>
+      ) : null}
 
-        <ChartCard title="Cost trend" description="Food and labor cost as a share of sales over the last seven days.">
-          <LineChart
-            aspectRatio="16 / 8"
-            className="mt-4"
-            data={costTrend}
-            margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
-          >
-            <Grid horizontal vertical={false} />
-            <Line dataKey="foodCost" showMarkers stroke="var(--chart-1)" strokeWidth={3} />
-            <Line dataKey="laborCost" showMarkers stroke="var(--chart-2)" strokeWidth={3} />
-            <ChartTooltip />
-          </LineChart>
-        </ChartCard>
-
-        <ChartCard title="Dish turnover" description="Completed menu turns per service period, normalized for prep batches.">
-          <BarChart
-            aspectRatio="16 / 8"
-            className="mt-4"
-            data={dishTurnover}
-            orientation="horizontal"
-            margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
-          >
-            <Bar
-              dataKey="turnover"
-              fill="var(--chart-3)"
-              lineCap="round"
-              showValue
-              valueLabelFormatter={(value) => `${value.toFixed(1)}×`}
-            />
-            <BarXAxis />
-            <BarYAxis />
-            <ChartTooltip />
-          </BarChart>
-        </ChartCard>
-
-        <ChartCard title="Cost pressure" description="Combined food and labor pressure, smoothed against the 30% + 28% target.">
-          <AreaChart
-            aspectRatio="16 / 8"
-            className="mt-4"
-            data={costTrend}
-            margin={{ top: 24, right: 24, bottom: 24, left: 24 }}
-          >
-            <Grid horizontal vertical={false} />
-            <Area
-              dataKey="foodCost"
-              fill="var(--chart-1)"
-              fillOpacity={0.5}
-              gradientToOpacity={0.2}
-              strokeWidth={3}
-            />
-            <Area
-              dataKey="laborCost"
-              fill="var(--chart-2)"
-              fillOpacity={0.4}
-              gradientToOpacity={0.16}
-              strokeWidth={3}
-            />
-            <ChartTooltip />
-          </AreaChart>
-        </ChartCard>
-      </div>
+      <section className="overflow-hidden rounded-xl border border-app-border bg-app-panel">
+        <table className="w-full text-sm">
+          <thead className="bg-app-surface text-left text-xs font-medium text-app-muted">
+            <tr>
+              <th className="border-b border-app-border px-4 py-2.5 font-medium">
+                Dish
+              </th>
+              <th className="border-b border-app-border px-4 py-2.5 text-right font-medium">
+                Price
+              </th>
+              <th className="border-b border-app-border px-4 py-2.5 text-right font-medium">
+                Cost
+              </th>
+              <th className="border-b border-app-border px-4 py-2.5 text-right font-medium">
+                Food cost
+              </th>
+              <th className="border-b border-app-border px-4 py-2.5 text-right font-medium">
+                Margin
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-app-border">
+            {costs.map((cost) => {
+              const margin = marginPercent(cost);
+              return (
+                <tr key={cost.id}>
+                  <td className="px-4 py-2.5 text-app-fg">{cost.name}</td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-app-fg">
+                    {currency.format(cost.price)}
+                  </td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-app-fg">
+                    {currency.format(cost.cost_per_portion)}
+                  </td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-app-muted">
+                    {cost.food_cost_percent === null
+                      ? "—"
+                      : `${cost.food_cost_percent.toFixed(1)}%`}
+                  </td>
+                  <td className="px-4 py-2.5 text-right tabular-nums text-app-muted">
+                    {margin === null ? "—" : `${margin.toFixed(1)}%`}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
     </div>
   );
 }

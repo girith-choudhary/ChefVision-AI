@@ -401,7 +401,7 @@ def test_invalid_cron_is_rejected(expression):
 # ---------------------------------------------------------------------------
 
 
-async def _create_member(external_id: str) -> tuple[int, int, int]:
+async def _create_member(email_prefix: str) -> tuple[int, int, int]:
     connection = await asyncpg.connect(**database_settings())
     try:
         await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
@@ -410,9 +410,8 @@ async def _create_member(external_id: str) -> tuple[int, int, int]:
             f"Checklist Test {uuid.uuid4().hex[:8]}",
         )
         user_id = await connection.fetchval(
-            "INSERT INTO users (external_id, email) VALUES ($1, $2) RETURNING id",
-            external_id,
-            f"{external_id}@example.test",
+            "INSERT INTO users (email) VALUES ($1) RETURNING id",
+            f"{email_prefix}@example.test",
         )
         membership_id = await connection.fetchval(
             "INSERT INTO restaurant_memberships (user_id, restaurant_id, role) "
@@ -461,21 +460,18 @@ async def _grant_checklist_permissions(
         await connection.close()
 
 
-def _headers(external_id: str, restaurant_id: int, secret: str) -> dict[str, str]:
+def _headers(user_id: int, secret: str) -> dict[str, str]:
     token = jwt.encode(
-        {"sub": external_id, "exp": datetime.now(UTC) + timedelta(minutes=5)},
+        {"sub": str(user_id), "exp": datetime.now(UTC) + timedelta(minutes=5)},
         secret,
         algorithm="HS256",
     )
-    return {
-        "Authorization": f"Bearer {token}",
-        "X-Restaurant-ID": str(restaurant_id),
-    }
+    return {"Authorization": f"Bearer {token}"}
 
 
 def test_checklist_run_lifecycle_and_tenant_isolation(monkeypatch):
-    external_id = f"checklist-test-{uuid.uuid4().hex}"
-    other_external_id = f"{external_id}-other"
+    email_prefix = f"checklist-test-{uuid.uuid4().hex}"
+    other_email_prefix = f"{email_prefix}-other"
     secret = "checklist-test-secret-that-is-at-least-32-bytes"
     monkeypatch.setattr(app.state.settings, "auth_jwt_secret", secret)
     monkeypatch.setattr(app.state.settings, "auth_jwt_algorithm", "HS256")
@@ -483,17 +479,17 @@ def test_checklist_run_lifecycle_and_tenant_isolation(monkeypatch):
     monkeypatch.setattr(app.state.settings, "auth_jwt_audience", "")
 
     async def scenario():
-        user_id, restaurant_id, membership_id = await _create_member(external_id)
+        user_id, restaurant_id, membership_id = await _create_member(email_prefix)
         other_user, other_restaurant, other_membership = await _create_member(
-            other_external_id
+            other_email_prefix
         )
         try:
             await _grant_checklist_permissions(membership_id, restaurant_id, user_id)
             await _grant_checklist_permissions(
                 other_membership, other_restaurant, other_user
             )
-            headers = _headers(external_id, restaurant_id, secret)
-            other_headers = _headers(other_external_id, other_restaurant, secret)
+            headers = _headers(user_id, secret)
+            other_headers = _headers(other_user, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -577,14 +573,13 @@ def test_checklist_run_lifecycle_and_tenant_isolation(monkeypatch):
     asyncio.run(scenario())
 
 
-async def _add_member(restaurant_id: int, external_id: str) -> tuple[int, int]:
+async def _add_member(restaurant_id: int, email_prefix: str) -> tuple[int, int]:
     connection = await asyncpg.connect(**database_settings())
     try:
         await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
         user_id = await connection.fetchval(
-            "INSERT INTO users (external_id, email) VALUES ($1, $2) RETURNING id",
-            external_id,
-            f"{external_id}@example.test",
+            "INSERT INTO users (email) VALUES ($1) RETURNING id",
+            f"{email_prefix}@example.test",
         )
         membership_id = await connection.fetchval(
             "INSERT INTO restaurant_memberships (user_id, restaurant_id, role) "
@@ -615,17 +610,17 @@ def _jwt_settings(monkeypatch, secret: str) -> None:
 
 
 def test_step_assignee_enforcement_claim_assign_and_cancel(monkeypatch):
-    external_id = f"checklist-owner-{uuid.uuid4().hex}"
-    peer_external_id = f"{external_id}-peer"
-    outsider_external_id = f"{external_id}-outsider"
+    email_prefix = f"checklist-owner-{uuid.uuid4().hex}"
+    peer_email_prefix = f"{email_prefix}-peer"
+    outsider_email_prefix = f"{email_prefix}-outsider"
     secret = "checklist-test-secret-that-is-at-least-32-bytes"
     _jwt_settings(monkeypatch, secret)
 
     async def scenario():
-        user_id, restaurant_id, membership_id = await _create_member(external_id)
-        peer_user, peer_membership = await _add_member(restaurant_id, peer_external_id)
+        user_id, restaurant_id, membership_id = await _create_member(email_prefix)
+        peer_user, peer_membership = await _add_member(restaurant_id, peer_email_prefix)
         outsider_user, outsider_restaurant, outsider_membership = await _create_member(
-            outsider_external_id
+            outsider_email_prefix
         )
         try:
             await _grant_checklist_permissions(membership_id, restaurant_id, user_id)
@@ -633,8 +628,8 @@ def test_step_assignee_enforcement_claim_assign_and_cancel(monkeypatch):
             await _grant_checklist_permissions(
                 outsider_membership, outsider_restaurant, outsider_user
             )
-            headers = _headers(external_id, restaurant_id, secret)
-            peer_headers = _headers(peer_external_id, restaurant_id, secret)
+            headers = _headers(user_id, secret)
+            peer_headers = _headers(peer_user, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -740,23 +735,23 @@ def test_step_assignee_enforcement_claim_assign_and_cancel(monkeypatch):
 
 
 def test_attachment_upload_download_and_tenant_isolation(monkeypatch):
-    external_id = f"checklist-attach-{uuid.uuid4().hex}"
-    other_external_id = f"{external_id}-other"
+    email_prefix = f"checklist-attach-{uuid.uuid4().hex}"
+    other_email_prefix = f"{email_prefix}-other"
     secret = "checklist-test-secret-that-is-at-least-32-bytes"
     _jwt_settings(monkeypatch, secret)
 
     async def scenario():
-        user_id, restaurant_id, membership_id = await _create_member(external_id)
+        user_id, restaurant_id, membership_id = await _create_member(email_prefix)
         other_user, other_restaurant, other_membership = await _create_member(
-            other_external_id
+            other_email_prefix
         )
         try:
             await _grant_checklist_permissions(membership_id, restaurant_id, user_id)
             await _grant_checklist_permissions(
                 other_membership, other_restaurant, other_user
             )
-            headers = _headers(external_id, restaurant_id, secret)
-            other_headers = _headers(other_external_id, other_restaurant, secret)
+            headers = _headers(user_id, secret)
+            other_headers = _headers(other_user, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -802,15 +797,15 @@ def test_attachment_upload_download_and_tenant_isolation(monkeypatch):
 
 
 def test_event_trigger_starts_matching_runs(monkeypatch):
-    external_id = f"checklist-event-{uuid.uuid4().hex}"
+    email_prefix = f"checklist-event-{uuid.uuid4().hex}"
     secret = "checklist-test-secret-that-is-at-least-32-bytes"
     _jwt_settings(monkeypatch, secret)
 
     async def scenario():
-        user_id, restaurant_id, membership_id = await _create_member(external_id)
+        user_id, restaurant_id, membership_id = await _create_member(email_prefix)
         try:
             await _grant_checklist_permissions(membership_id, restaurant_id, user_id)
-            headers = _headers(external_id, restaurant_id, secret)
+            headers = _headers(user_id, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -871,15 +866,15 @@ def test_event_trigger_starts_matching_runs(monkeypatch):
 
 
 def test_schedule_worker_starts_one_run_per_occurrence(monkeypatch):
-    external_id = f"checklist-schedule-{uuid.uuid4().hex}"
+    email_prefix = f"checklist-schedule-{uuid.uuid4().hex}"
     secret = "checklist-test-secret-that-is-at-least-32-bytes"
     _jwt_settings(monkeypatch, secret)
 
     async def scenario():
-        user_id, restaurant_id, membership_id = await _create_member(external_id)
+        user_id, restaurant_id, membership_id = await _create_member(email_prefix)
         try:
             await _grant_checklist_permissions(membership_id, restaurant_id, user_id)
-            headers = _headers(external_id, restaurant_id, secret)
+            headers = _headers(user_id, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -902,7 +897,10 @@ def test_schedule_worker_starts_one_run_per_occurrence(monkeypatch):
 
             async with SessionLocal() as session:
                 await session.execute(
-                    text("SELECT set_config('app.bypass_rls', 'on', true)")
+                    text(
+                        "SELECT set_config('app.restaurant_id', :restaurant_id, true)"
+                    ),
+                    {"restaurant_id": str(restaurant_id)},
                 )
                 rows = (
                     await session.execute(
@@ -922,7 +920,10 @@ def test_schedule_worker_starts_one_run_per_occurrence(monkeypatch):
             assert await scheduler.run_due_schedules() == 1
             async with SessionLocal() as session:
                 await session.execute(
-                    text("SELECT set_config('app.bypass_rls', 'on', true)")
+                    text(
+                        "SELECT set_config('app.restaurant_id', :restaurant_id, true)"
+                    ),
+                    {"restaurant_id": str(restaurant_id)},
                 )
                 started_at = await session.scalar(
                     text(

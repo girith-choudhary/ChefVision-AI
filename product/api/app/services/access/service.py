@@ -239,7 +239,7 @@ async def list_members(session: AsyncSession, restaurant_id: int) -> list[dict]:
     rows = (
         await session.execute(
             text(
-                "SELECT m.id AS membership_id, m.user_id, u.external_id AS username, "
+                "SELECT m.id AS membership_id, m.user_id, u.email AS username, "
                 "u.display_name, m.active, "
                 "COALESCE(array_agg(DISTINCT r.id) FILTER (WHERE r.id IS NOT NULL), '{}') "
                 "  AS role_ids, "
@@ -250,7 +250,7 @@ async def list_members(session: AsyncSession, restaurant_id: int) -> list[dict]:
                 "LEFT JOIN membership_roles mr ON mr.membership_id = m.id "
                 "LEFT JOIN roles r ON r.id = mr.role_id "
                 "WHERE m.restaurant_id = :restaurant_id "
-                "GROUP BY m.id, m.user_id, u.external_id, u.display_name, m.active "
+                "GROUP BY m.id, m.user_id, u.email, u.display_name, m.active "
                 "ORDER BY u.display_name, m.id"
             ),
             {"restaurant_id": restaurant_id},

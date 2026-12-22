@@ -4,11 +4,13 @@ from pydantic_settings import BaseSettings
 
 
 API_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = API_ROOT.parent.parent
 
 
 class Settings(BaseSettings):
     app_name: str = "ChefVision API"
     database_url: str = "postgresql://localhost:5432/chefvision"
+    database_admin_url: str = ""
     debug: bool = True
     database_null_pool: bool = False
     meta_base_url: str = "https://api.meta.ai/v1"
@@ -47,11 +49,22 @@ class Settings(BaseSettings):
     auth_jwt_issuer: str = ""
     auth_jwt_audience: str = ""
     auth_jwks_url: str = ""
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_endpoint_url_s3: str = ""
+    aws_region: str = ""
+    object_storage_bucket: str = "documents"
+    document_url_ttl_seconds: int = 3600
 
     model_config = {
-        "env_file": API_ROOT / ".env",
+        "env_file": (API_ROOT / ".env", REPO_ROOT / ".env.local"),
         "env_file_encoding": "utf-8",
+        "extra": "ignore",
     }
+
+    @property
+    def admin_database_url(self) -> str:
+        return self.database_admin_url or self.database_url
 
 
 settings = Settings()

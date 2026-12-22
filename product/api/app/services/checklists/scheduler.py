@@ -78,22 +78,13 @@ def cron_matches(expression: str, moment: datetime) -> bool:
     )
 
 
-async def _bypass_rls(session: AsyncSession) -> None:
-    """The scheduler is trusted server code and spans tenants while scanning."""
-
-    await session.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
-
-
 async def _due_definitions() -> list:
     async with SessionLocal() as session:
-        await _bypass_rls(session)
         rows = (
             await session.execute(
                 text(
                     "SELECT id, restaurant_id, version, definition "
-                    "FROM checklist_definitions WHERE active = true "
-                    "AND jsonb_array_length("
-                    "COALESCE(definition->'activation'->'schedules', '[]'::jsonb)) > 0"
+                    "FROM checklist_due_definitions()"
                 )
             )
         ).all()
@@ -169,7 +160,12 @@ async def _run_pass(now: datetime) -> int:
             if not due:
                 continue
             async with SessionLocal() as session:
-                await _bypass_rls(session)
+                await session.execute(
+                    text(
+                        "SELECT set_config('app.restaurant_id', :restaurant_id, true)"
+                    ),
+                    {"restaurant_id": str(row.restaurant_id)},
+                )
                 if await _already_started(
                     session,
                     row.id,

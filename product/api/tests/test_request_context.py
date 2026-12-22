@@ -20,10 +20,7 @@ from app.core.db import get_session
 def _context(restaurant_id: int = 3) -> RequestContext:
     return RequestContext(
         user_id=7,
-        external_user_id="test-user",
-        tenant_id=restaurant_id,
         restaurant_id=restaurant_id,
-        restaurant_ids=frozenset({restaurant_id}),
         roles=frozenset({"manager"}),
         request_id="request-123",
     )

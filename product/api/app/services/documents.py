@@ -102,6 +102,58 @@ async def parse_document_async(content: bytes, *, filename: str | None = None, c
     )
 
 
+def parse_document_url(
+    url: str,
+    *,
+    filename: str | None = None,
+    content_type: str | None = None,
+    size_bytes: int = 0,
+) -> DocumentParseResult:
+    """Parse a document that is already stored at a signed object-storage URL."""
+    if not settings.reducto_api_key:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Reducto API key is not configured")
+    if not url:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Document URL is empty")
+
+    from reducto import Reducto
+
+    client = Reducto(api_key=settings.reducto_api_key)
+    try:
+        parsed = client.parse.run(
+            input=url,
+            settings={"model": settings.reducto_model},
+        )
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Reducto document parsing failed") from exc
+
+    return DocumentParseResult(
+        filename=filename or "document",
+        content_type=content_type,
+        size_bytes=size_bytes,
+        text=_parsed_text(parsed),
+        job_id=parsed.job_id,
+        result=parsed.model_dump(mode="json"),
+    )
+
+
+async def parse_document_url_async(
+    url: str,
+    *,
+    filename: str | None = None,
+    content_type: str | None = None,
+    size_bytes: int = 0,
+) -> DocumentParseResult:
+    return await asyncio.to_thread(
+        parse_document_url,
+        url,
+        filename=filename,
+        content_type=content_type,
+        size_bytes=size_bytes,
+    )
+
+
 async def classify_document_text(text: str, *, filename: str | None = None) -> dict[str, Any]:
     if not settings.subq_api_key:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "SubQ API key is not configured")

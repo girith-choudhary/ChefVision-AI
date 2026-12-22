@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   Activity,
   Bot,
@@ -15,7 +16,7 @@ import type { ComponentType } from "react";
 
 import type { WorkspacePickerOption } from "../shared/workspace-picker";
 
-function ForkSpoon({ className }: { className?: string }) {
+export function ForkSpoon({ className }: { className?: string }) {
   return (
     <svg
       aria-hidden="true"
@@ -113,9 +114,12 @@ export function WorkspaceSidebar({
         }`}
       >
         {collapsed ? null : (
-          <span className="text-scale-110 truncate font-display font-semibold tracking-tight text-app-fg">
-            ChefVision
-          </span>
+          <Link
+            className="text-scale-110 truncate font-display font-semibold tracking-tight text-app-fg"
+            href="/"
+          >
+            CTX11
+          </Link>
         )}
         <button
           aria-expanded={!collapsed}
@@ -136,7 +140,9 @@ export function WorkspaceSidebar({
         {groups.map((group) => (
           <div className="flex flex-col gap-0.5" key={group.name}>
             {collapsed ? (
-              <div className="mx-2 mb-1 border-t border-app-border" />
+              group.name === "Data" ? null : (
+                <div className="mx-2 mb-1 border-t border-app-border" />
+              )
             ) : (
               <p className="px-3 pb-1 pt-2 font-display text-xs font-semibold uppercase tracking-wider text-app-subtle">
                 {group.name}

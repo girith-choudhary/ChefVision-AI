@@ -47,7 +47,7 @@ def verify_password(password: str, stored: str | None) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def create_access_token(external_user_id: str, email: str | None = None) -> str:
+def create_access_token(user_id: int, email: str | None = None) -> str:
     if not settings.auth_jwt_secret:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -56,7 +56,7 @@ def create_access_token(external_user_id: str, email: str | None = None) -> str:
 
     now = datetime.now(UTC)
     claims: dict[str, object] = {
-        "sub": external_user_id,
+        "sub": str(user_id),
         "iat": now,
         "exp": now + timedelta(hours=settings.auth_token_ttl_hours),
     }

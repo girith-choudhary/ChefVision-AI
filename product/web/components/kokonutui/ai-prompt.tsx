@@ -1184,7 +1184,7 @@ export default function AI_Prompt({
         {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/noNoninteractiveElementInteractions: drop target for files; keyboard users have the attach button */}
         <div
           className={cn(
-            "relative flex flex-col rounded-[18px] bg-white shadow-xl shadow-black/15 dark:bg-app-bg dark:shadow-black/80"
+            "relative flex flex-col rounded-[18px] bg-app-bg shadow-xl ring-1 ring-app-input dark:shadow-[0_28px_70px_-20px_var(--palette-input)]"
           )}
           onDragLeave={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -1279,7 +1279,7 @@ export default function AI_Prompt({
             // No aria-expanded: a textbox does not support it. The menu is
             // announced through aria-controls and the active option.
             aria-controls={menuOpen ? menuId : undefined}
-            className="min-h-[56px] w-full resize-none rounded-none border-none bg-transparent px-4 pt-3.5 pb-1 text-app text-black leading-relaxed caret-orange-500 shadow-none placeholder:text-black/35 focus-visible:ring-0 focus-visible:ring-offset-0 dark:bg-transparent dark:text-white dark:caret-orange-400 dark:placeholder:text-white/35"
+            className="min-h-[56px] w-full resize-none rounded-none border-none bg-transparent px-4 pt-3.5 pb-1 text-app text-black leading-relaxed caret-app-accent shadow-none placeholder:text-black/35 focus-visible:ring-0 focus-visible:ring-offset-0 dark:bg-transparent dark:text-white dark:placeholder:text-white/35"
             id={textareaId}
             onBlur={() => setMenuDismissed(true)}
             onChange={(e) => {

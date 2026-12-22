@@ -51,7 +51,7 @@ export default function SettingsPage() {
                 className={readOnlyInput}
                 id="user-name"
                 readOnly
-                value={user?.display_name || user?.username || ""}
+                value={user?.display_name || user?.email || ""}
               />
             </Field>
           </FieldGroup>

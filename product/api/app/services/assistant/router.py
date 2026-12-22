@@ -41,14 +41,11 @@ async def chat_stream(
     request: Request,
     session: AsyncSession = Depends(get_session),
     authorization: Annotated[str | None, Header()] = None,
-    selected_restaurant_id: Annotated[int | None, Header(alias="X-Restaurant-ID")] = None,
 ):
     """SSE stream: `data: {"delta": ...}` chunks, then `data: {"done": true, ...}`."""
     tool_headers: dict[str, str] = {}
     if authorization:
         tool_headers["Authorization"] = authorization
-    if selected_restaurant_id is not None:
-        tool_headers["X-Restaurant-ID"] = str(selected_restaurant_id)
 
     return StreamingResponse(
         tools.stream_chat(
@@ -95,14 +92,22 @@ register_router(router)
 
 
 @router.get("/sessions")
-async def list_sessions(session: AsyncSession = Depends(get_session)):
-    return await trace_service.get_chat_sessions(session)
+async def list_sessions(
+    context: RequestContext = Depends(get_request_context),
+    session: AsyncSession = Depends(get_session),
+):
+    return await trace_service.get_chat_sessions(
+        session, restaurant_id=context.restaurant_id
+    )
 
 
 @router.post("/sessions/{conversation_id}/infer-title")
 async def infer_session_title(
     conversation_id: UUID,
+    context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
-    title = await tools.infer_session_title(session, conversation_id)
+    title = await tools.infer_session_title(
+        session, conversation_id, restaurant_id=context.restaurant_id
+    )
     return {"id": str(conversation_id), "title": title}
