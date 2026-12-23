@@ -39,13 +39,15 @@ def _dotenv_value(key: str) -> str | None:
 
 
 def default_admin_url() -> str:
-    return (
+    url = (
         os.environ.get("DATABASE_ADMIN_URL")
         or _dotenv_value("DATABASE_ADMIN_URL")
         or os.environ.get("DATABASE_URL")
         or _dotenv_value("DATABASE_URL")
-        or "postgresql://localhost:5432/chefvision"
     )
+    if not url:
+        raise SystemExit("DATABASE_ADMIN_URL (or DATABASE_URL) must point to Neon")
+    return url
 
 
 def connection_settings(database_url: str) -> dict:
@@ -96,6 +98,10 @@ async def setup_role(database_url: str, role: str, password: str | None) -> None
         await connection.execute(
             f"GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO {role}"
         )
+        if await connection.fetchval("SELECT to_regclass('public.user_sessions')"):
+            await connection.execute(
+                f"REVOKE UPDATE, DELETE ON user_sessions FROM {role}"
+            )
         await connection.execute(
             "ALTER DEFAULT PRIVILEGES IN SCHEMA public "
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {role}"

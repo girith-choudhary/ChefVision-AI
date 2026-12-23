@@ -94,7 +94,7 @@ export function WorkspacePicker({
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
-      {variant === "title" ? (
+      {variant === "title" && onMenuToggle ? (
         <button
           aria-expanded={menuOpen}
           aria-label="Toggle session menu"

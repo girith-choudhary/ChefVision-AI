@@ -13,7 +13,7 @@ from fastapi import HTTPException, status
 from starlette.requests import HTTPConnection
 
 from app.core.context import RequestContext
-from app.core.route_policies import AUTHENTICATED, PUBLIC, endpoint_policies
+from app.core.route_policies import ADMIN, AUTHENTICATED, PUBLIC, endpoint_policies
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +31,21 @@ def enforce_route_policy(connection: HTTPConnection, context: RequestContext) ->
         )
 
     if policy in (PUBLIC, AUTHENTICATED):
+        return
+
+    if policy == ADMIN:
+        if not context.is_admin:
+            logger.info(
+                "Access denied request_id=%s user_id=%s restaurant_id=%s permission=%s",
+                context.request_id,
+                context.user_id,
+                context.restaurant_id,
+                policy,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Administrator access is required",
+            )
         return
 
     if not context.has_permission(policy):

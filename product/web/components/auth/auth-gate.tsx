@@ -9,7 +9,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { ready, token, user } = useAuth();
 
-  if (pathname === "/") return <>{children}</>;
+  if (
+    pathname === "/" ||
+    pathname === "/blog" ||
+    pathname.startsWith("/blog/") ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password"
+  ) {
+    return <>{children}</>;
+  }
 
   if (!ready) {
     return (
@@ -19,7 +27,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!token) return <AuthScreen />;
+  if (!token || !user) return <AuthScreen />;
 
   if (user?.onboarding_completed === false) return <OnboardingFlow />;
 

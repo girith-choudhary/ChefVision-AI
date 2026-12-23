@@ -35,11 +35,20 @@ def _async_url(url: str) -> str:
     )
 
 
-engine = create_async_engine(
-    _async_url(settings.database_url),
-    pool_pre_ping=not settings.database_null_pool,
-    poolclass=NullPool if settings.database_null_pool else None,
-)
+if settings.database_null_pool:
+    engine = create_async_engine(
+        _async_url(settings.database_url),
+        poolclass=NullPool,
+    )
+else:
+    engine = create_async_engine(
+        _async_url(settings.database_url),
+        pool_pre_ping=True,
+        pool_size=settings.database_pool_size,
+        max_overflow=settings.database_max_overflow,
+        pool_timeout=settings.database_pool_timeout,
+        pool_recycle=settings.database_pool_recycle_seconds,
+    )
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

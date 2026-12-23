@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { useAuth } from "@/components/auth/auth-provider";
@@ -82,7 +83,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"form">)
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             id="auth-password"
             maxLength={128}
-            minLength={8}
+            minLength={mode === "signup" ? 8 : undefined}
             onChange={(event) => setPassword(event.target.value)}
             placeholder="••••••••"
             required
@@ -90,12 +91,12 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"form">)
             value={password}
           />
           {mode === "login" && (
-            <a
-              href="#"
+            <Link
               className="text-right text-[0.85rem] text-app-muted transition-colors hover:text-app-fg"
+              href="/forgot-password"
             >
               Forgot password?
-            </a>
+            </Link>
           )}
         </Field>
         {mode === "signup" && (

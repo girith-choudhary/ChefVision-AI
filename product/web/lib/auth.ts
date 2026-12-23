@@ -1,7 +1,7 @@
 "use client";
 
-const TOKEN_KEY = "chefvision.auth.token";
-const USER_KEY = "chefvision.auth.user";
+export const TOKEN_KEY = "chefvision.auth.token";
+export const USER_KEY = "chefvision.auth.user";
 
 export const UNAUTHORIZED_EVENT = "chefvision:unauthorized";
 

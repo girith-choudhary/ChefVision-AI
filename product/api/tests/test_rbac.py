@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import httpx
-import jwt
 import pytest
 
 from app.core.route_policies import (
+    ADMIN,
     AUTHENTICATED,
     PUBLIC,
     catalog_from_routes,
@@ -19,7 +18,7 @@ from app.core.route_policies import (
     policy_for,
 )
 from app.main import app
-from tests.auth_support import database_settings
+from tests.auth_support import async_auth_headers, database_settings
 
 
 def _routes() -> list[tuple[str, str]]:
@@ -37,7 +36,7 @@ def test_every_permission_route_is_in_the_catalog():
     catalog = catalog_from_routes(_routes())
     for method, path in _routes():
         policy = policy_for(method, path)
-        if policy not in (PUBLIC, AUTHENTICATED):
+        if policy not in (PUBLIC, AUTHENTICATED, ADMIN):
             assert policy in catalog, f"{method} {path} -> unknown {policy}"
 
 
@@ -131,13 +130,8 @@ async def _create_role(restaurant_id: int, name: str, key: str) -> int:
         await connection.close()
 
 
-def _headers(user_id: int, secret: str) -> dict[str, str]:
-    token = jwt.encode(
-        {"sub": str(user_id), "exp": datetime.now(UTC) + timedelta(minutes=5)},
-        secret,
-        algorithm="HS256",
-    )
-    return {"Authorization": f"Bearer {token}"}
+async def _headers(user_id: int, secret: str) -> dict[str, str]:
+    return await async_auth_headers(user_id, secret)
 
 
 def test_member_access_is_least_privilege_and_roles_compose(monkeypatch):
@@ -151,7 +145,7 @@ def test_member_access_is_least_privilege_and_roles_compose(monkeypatch):
     async def scenario():
         user_id, restaurant_id, membership_id = await _create_member(email_prefix)
         try:
-            headers = _headers(user_id, secret)
+            headers = await _headers(user_id, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 # No role and no grant: default deny.

@@ -23,6 +23,7 @@ from fastapi.routing import APIRoute, APIWebSocketRoute
 
 PUBLIC = "public"
 AUTHENTICATED = "authenticated"
+ADMIN = "admin"
 
 _PARAMETER = re.compile(r"^\{.*\}$")
 _METHOD_ACTIONS = {
@@ -73,8 +74,12 @@ OVERRIDES: dict[tuple[str, str], str] = {
     ("GET", "/health"): PUBLIC,
     ("POST", "/auth/login"): PUBLIC,
     ("POST", "/auth/signup"): PUBLIC,
+    ("POST", "/auth/forgot-password"): PUBLIC,
+    ("POST", "/auth/reset-password"): PUBLIC,
+    ("POST", "/auth/reset-password/verify"): PUBLIC,
     ("GET", "/auth/restaurants/available"): PUBLIC,
     ("GET", "/auth/context"): AUTHENTICATED,
+    ("GET", "/auth/session"): AUTHENTICATED,
     ("GET", "/auth/restaurants"): AUTHENTICATED,
     ("POST", "/auth/logout"): AUTHENTICATED,
     ("GET", "/onboarding"): AUTHENTICATED,
@@ -89,11 +94,14 @@ OVERRIDES: dict[tuple[str, str], str] = {
     ("POST", "/assistant/sam3/frame"): "assistant.sam3.frame.create",
     ("POST", "/assistant/upload"): "assistant.upload",
     ("POST", "/menu/uploads"): "menu.recipes.create",
+    ("POST", "/menu/{menu_id}/parse"): "menu.recipes.create",
     ("GET", "/menu/uploads"): "menu.recipes.read",
     ("GET", "/menu/uploads/{upload_id}/file"): "menu.recipes.read",
     ("GET", "/menu"): "menu.read",
     ("POST", "/data/engine/orders"): "data.engine.orders.create",
-    ("GET", "/traces"): "traces.read",
+    ("GET", "/traces"): ADMIN,
+    ("GET", "/data/traces"): ADMIN,
+    ("GET", "/data/traces/{trace_id}"): ADMIN,
     ("POST", "/timesheet/weeks/{start_date}"): "timesheet.weeks.publish",
     ("POST", "/timesheet/shifts/{shift_id}/assignment"): "timesheet.shifts.assign",
     ("DELETE", "/timesheet/shifts/{shift_id}/assignment"): "timesheet.shifts.unassign",
@@ -177,7 +185,7 @@ def catalog_from_routes(routes: Iterable[tuple[str, str]]) -> dict[str, Permissi
     catalog: dict[str, Permission] = {}
     for method, path in routes:
         policy = policy_for(method, path)
-        if policy in (PUBLIC, AUTHENTICATED):
+        if policy in (PUBLIC, AUTHENTICATED, ADMIN):
             continue
         domain, _, capability = policy.partition(".")
         catalog.setdefault(

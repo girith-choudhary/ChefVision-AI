@@ -9,10 +9,10 @@ import {
   useState,
 } from "react";
 
-import { apiRequest } from "@/lib/api";
+import { apiRequest, apiUrl } from "@/lib/api";
 import {
   readToken,
-  readUser,
+  TOKEN_KEY,
   UNAUTHORIZED_EVENT,
   writeToken,
   writeUser,
@@ -27,6 +27,7 @@ export type AuthUser = {
   role: string | null;
   onboarding_completed: boolean;
   onboarding_next_step: string | null;
+  is_admin: boolean;
 };
 
 type AuthContextValue = {
@@ -64,25 +65,78 @@ async function submitCredentials(
   return (await response.json()) as { access_token: string; user: AuthUser };
 }
 
+async function verifyStoredSession(candidate: string): Promise<AuthUser | null> {
+  try {
+    const response = await fetch(apiUrl("/auth/session"), {
+      headers: { Authorization: `Bearer ${candidate}` },
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
 
-  useEffect(() => {
-    setToken(readToken());
-    setUser(readUser<AuthUser>());
-    setReady(true);
-
-    const onUnauthorized = () => {
-      writeToken(null);
-      writeUser(null);
-      setToken(null);
-      setUser(null);
-    };
-    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  const clearSession = useCallback(() => {
+    writeToken(null);
+    writeUser(null);
+    setToken(null);
+    setUser(null);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const syncStoredSession = async (candidate: string) => {
+      const verified = await verifyStoredSession(candidate);
+      if (!active || readToken() !== candidate) return;
+      if (!verified) {
+        clearSession();
+        return;
+      }
+      writeUser(verified);
+      setToken(candidate);
+      setUser(verified);
+    };
+
+    const onUnauthorized = () => clearSession();
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== TOKEN_KEY) return;
+      const stored = readToken();
+      if (!stored) {
+        clearSession();
+        return;
+      }
+      void syncStoredSession(stored);
+    };
+
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    window.addEventListener("storage", onStorage);
+
+    const storedToken = readToken();
+    if (!storedToken) {
+      clearSession();
+      setReady(true);
+    } else {
+      setToken(storedToken);
+      setUser(null);
+      void syncStoredSession(storedToken).finally(() => {
+        if (active) setReady(true);
+      });
+    }
+
+    return () => {
+      active = false;
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [clearSession]);
 
   const authenticate = useCallback(
     async (mode: "login" | "signup", email: string, password: string) => {
@@ -104,20 +158,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [authenticate],
   );
   const logout = useCallback(async () => {
-    const response = await apiRequest("/auth/logout", { method: "POST" });
-    if (!response.ok && response.status !== 401) {
-      let message = `Log out failed (${response.status})`;
-      try {
-        const payload = (await response.json()) as { detail?: unknown };
-        if (typeof payload.detail === "string") message = payload.detail;
-      } catch {}
-      throw new Error(message);
+    try {
+      await apiRequest("/auth/logout", { method: "POST" });
+    } catch {
+      // Clear the local session even if the server is unreachable.
+    } finally {
+      clearSession();
     }
-    writeToken(null);
-    writeUser(null);
-    setToken(null);
-    setUser(null);
-  }, []);
+  }, [clearSession]);
   const updateUser = useCallback((patch: Partial<AuthUser>) => {
     setUser((current) => {
       if (!current) return current;

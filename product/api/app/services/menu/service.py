@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import uuid
 from collections import defaultdict
@@ -11,8 +12,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import storage
+from app.core.config import settings
 from app.services.assistant.client import ModelClientError, subq_chat_completion
 from app.services.documents import parse_document_url_async
+from app.services.traces import service as trace_service
+from app.services.traces.service import ChatTraceContext
+
+
+logger = logging.getLogger(__name__)
 
 
 def _row(result: Any) -> dict[str, Any] | None:
@@ -129,6 +136,7 @@ async def get_recipe_cost_details(
 
 
 MAX_MENU_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_MENU_UPLOAD_FILES = 20
 
 MENU_STRUCTURE_PROMPT = (
     "You convert parsed restaurant menu content into structured JSON. Return only a JSON object with "
@@ -294,6 +302,10 @@ def _prepare_menu_uploads(
 ) -> list[tuple[str, str, bytes]]:
     if not files:
         raise HTTPException(422, "At least one menu file is required")
+    if len(files) > MAX_MENU_UPLOAD_FILES:
+        raise HTTPException(
+            422, f"Menu uploads are limited to {MAX_MENU_UPLOAD_FILES} files"
+        )
     prepared: list[tuple[str, str, bytes]] = []
     for filename, content_type, data in files:
         resolved_type = _menu_content_type(content_type)
@@ -388,6 +400,7 @@ async def _create_uploaded_menu(
     restaurant_id: int,
     user_id: int,
     prepared: list[tuple[str, str, bytes]],
+    status: str = "processing",
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     uploads: list[dict[str, Any]] = []
     uploaded_keys: list[str] = []
@@ -423,12 +436,13 @@ async def _create_uploaded_menu(
             await session.execute(
                 text(
                     "INSERT INTO menus (restaurant_id, status, document_urls, uploaded_by) "
-                    "VALUES (:restaurant_id, 'processing', CAST(:document_urls AS jsonb), :uploaded_by) "
+                    "VALUES (:restaurant_id, :status, CAST(:document_urls AS jsonb), :uploaded_by) "
                     "RETURNING id, restaurant_id, status, document_urls, parsed_data, structured_data, "
                     "error_message, uploaded_by, created_at, updated_at, processed_at"
                 ),
                 {
                     "restaurant_id": restaurant_id,
+                    "status": status,
                     "document_urls": json.dumps(document_urls),
                     "uploaded_by": user_id,
                 },
@@ -461,18 +475,45 @@ async def _create_uploaded_menu(
 async def _parse_uploaded_documents(
     session: AsyncSession,
     uploads: list[dict[str, Any]],
+    trace_context: ChatTraceContext | None = None,
 ) -> tuple[str, dict[str, Any]]:
     sections: list[str] = []
     documents: list[dict[str, Any]] = []
+    extractions: list[tuple[int, dict[str, Any]]] = []
     for upload in uploads:
         filename = upload["filename"]
-        parsed = await parse_document_url_async(
-            upload["url"],
-            filename=filename,
-            content_type=upload["content_type"],
-            size_bytes=upload["size_bytes"],
+        parse_span = await trace_service.start_llm_span(
+            session,
+            trace_context,
+            name=f"Document parsing: {filename}",
+            message=(
+                f"filename={filename} content_type={upload['content_type']} "
+                f"size={upload['size_bytes']}"
+            ),
+            model=settings.reducto_model,
+            provider="reducto",
         )
+        try:
+            parsed = await parse_document_url_async(
+                upload["url"],
+                filename=filename,
+                content_type=upload["content_type"],
+                size_bytes=upload["size_bytes"],
+            )
+        except Exception as exc:
+            await trace_service.fail_llm_span(session, parse_span, error=exc)
+            raise
         parsed_text = (getattr(parsed, "text", "") or "").strip()
+        await trace_service.finish_llm_span(
+            session,
+            parse_span,
+            output_text=f"Extracted {len(parsed_text)} characters",
+            usage={
+                "prompt_tokens": int(upload["size_bytes"]) // 4,
+                "completion_tokens": len(parsed_text) // 4,
+                "total_tokens": (int(upload["size_bytes"]) + len(parsed_text)) // 4,
+            },
+        )
         if parsed_text:
             sections.append(f"--- {filename} ---\n{parsed_text}")
         document = {
@@ -483,17 +524,22 @@ async def _parse_uploaded_documents(
         }
         documents.append(document)
         extraction = {**document, "result": getattr(parsed, "result", None)}
+        extractions.append((int(upload["id"]), extraction))
+        upload["extraction"] = extraction
+    # Persist extraction only after all network parsing finishes so no DB
+    # connection is held during slow external calls.
+    for upload_id, extraction in extractions:
         await session.execute(
             text(
                 "UPDATE menu_uploads SET extraction = CAST(:extraction AS jsonb) "
                 "WHERE id = :upload_id"
             ),
             {
-                "upload_id": upload["id"],
+                "upload_id": upload_id,
                 "extraction": json.dumps(extraction, default=str),
             },
         )
-        upload["extraction"] = extraction
+    await session.commit()
     combined_text = "\n\n".join(sections)
     return combined_text, {"text": combined_text, "documents": documents}
 
@@ -631,18 +677,125 @@ async def upload_menu(
     restaurant_id: int,
     user_id: int,
     files: list[tuple[str | None, str | None, bytes]],
+    parse: bool = True,
 ) -> dict[str, Any]:
     """Upload documents, create a menu record, parse them, and persist the structure."""
     prepared = _prepare_menu_uploads(files)
-    menu, uploads = await _create_uploaded_menu(
+    filenames = [filename for filename, _, _ in prepared]
+    total_bytes = sum(len(data) for _, _, data in prepared)
+    trace_context = await trace_service.start_chat_turn(
         session,
+        f"Menu upload: {', '.join(filenames)}",
+        channel="document_upload",
+        metadata={
+            "flow": "menu_upload",
+            "files": filenames,
+            "file_count": len(filenames),
+        },
         restaurant_id=restaurant_id,
-        user_id=user_id,
-        prepared=prepared,
     )
-    menu_id = int(menu["id"])
+    upload_span = await trace_service.start_llm_span(
+        session,
+        trace_context,
+        name="Document upload",
+        message=f"Uploading {len(prepared)} file(s) ({total_bytes} bytes)",
+        model="pipeline",
+        provider="chefvision",
+    )
     try:
-        parsed_text, parsed_data = await _parse_uploaded_documents(session, uploads)
+        menu, uploads = await _create_uploaded_menu(
+            session,
+            restaurant_id=restaurant_id,
+            user_id=user_id,
+            prepared=prepared,
+            status="processing" if parse else "uploaded",
+        )
+    except Exception as exc:
+        await trace_service.fail_llm_span(session, upload_span, error=exc)
+        await trace_service.fail_chat_turn(session, trace_context, error=exc)
+        raise
+    await trace_service.finish_llm_span(
+        session,
+        upload_span,
+        output_text=f"Stored {len(uploads)} file(s) for menu #{menu['id']}",
+    )
+    if not parse:
+        await trace_service.finish_chat_turn(
+            session,
+            trace_context,
+            reply=f"Uploaded {len(uploads)} file(s). Parsing deferred.",
+        )
+        return {"menu": menu, "uploads": uploads, "recipes": []}
+    return await parse_menu(
+        session,
+        menu_id=int(menu["id"]),
+        restaurant_id=restaurant_id,
+        trace_context=trace_context,
+    )
+
+
+async def _load_menu_uploads(
+    session: AsyncSession, menu_id: int, restaurant_id: int
+) -> list[dict[str, Any]]:
+    result = await session.execute(
+        text(
+            "SELECT id, menu_id, filename, content_type, size_bytes, storage_key, extraction, created_at "
+            "FROM menu_uploads WHERE menu_id = :menu_id AND restaurant_id = :restaurant_id "
+            "ORDER BY created_at, id"
+        ),
+        {"menu_id": menu_id, "restaurant_id": restaurant_id},
+    )
+    return [_upload_response(row) for row in _rows(result)]
+
+
+async def ensure_menu_for_parse(
+    session: AsyncSession, *, menu_id: int, restaurant_id: int
+) -> None:
+    await _get_menu_row(session, menu_id, restaurant_id)
+    uploads = await _load_menu_uploads(session, menu_id, restaurant_id)
+    if not uploads:
+        raise HTTPException(422, "No uploaded files found for this menu")
+
+
+async def parse_menu(
+    session: AsyncSession,
+    *,
+    menu_id: int,
+    restaurant_id: int,
+    trace_context: ChatTraceContext | None = None,
+) -> dict[str, Any]:
+    await _get_menu_row(session, menu_id, restaurant_id)
+    uploads = await _load_menu_uploads(session, menu_id, restaurant_id)
+    if not uploads:
+        raise HTTPException(422, "No uploaded files found for this menu")
+    if trace_context is None:
+        filenames = [upload["filename"] for upload in uploads]
+        trace_context = await trace_service.start_chat_turn(
+            session,
+            f"Menu parse: {', '.join(filenames)}",
+            channel="document_upload",
+            metadata={
+                "flow": "menu_parse",
+                "menu_id": menu_id,
+                "files": filenames,
+                "file_count": len(filenames),
+            },
+            restaurant_id=restaurant_id,
+        )
+    try:
+        await session.execute(
+            text(
+                "UPDATE menus SET status = 'processing', error_message = NULL, "
+                "updated_at = CURRENT_TIMESTAMP "
+                "WHERE id = :menu_id AND restaurant_id = :restaurant_id"
+            ),
+            {"menu_id": menu_id, "restaurant_id": restaurant_id},
+        )
+        await session.commit()
+
+        parsed_text, parsed_data = await _parse_uploaded_documents(
+            session, uploads, trace_context
+        )
         if not parsed_text:
             raise HTTPException(422, "No menu text could be read from the uploaded files")
         await session.execute(
@@ -659,7 +812,27 @@ async def upload_menu(
         )
         await session.commit()
 
-        structured = await _extract_menu_structure(parsed_text)
+        structure_span = await trace_service.start_llm_span(
+            session,
+            trace_context,
+            name="Menu structuring",
+            message=f"menu_id={menu_id} text_length={len(parsed_text)}",
+            model=settings.subq_decision_model,
+            provider="subq",
+        )
+        try:
+            structured = await _extract_menu_structure(parsed_text)
+        except Exception as exc:
+            await trace_service.fail_llm_span(session, structure_span, error=exc)
+            raise
+        dishes = structured.get("dishes")
+        await trace_service.finish_llm_span(
+            session,
+            structure_span,
+            output_text=(
+                f"Structured {len(dishes) if isinstance(dishes, list) else 0} dishes"
+            ),
+        )
         recipes = await _store_menu_recipes(
             session,
             restaurant_id=restaurant_id,
@@ -681,16 +854,43 @@ async def upload_menu(
         )
         await session.commit()
     except HTTPException as exc:
+        logger.warning("Menu %s parse failed: %s", menu_id, exc.detail)
         await _mark_menu_failed(session, menu_id, restaurant_id, str(exc.detail))
+        await trace_service.fail_chat_turn(session, trace_context, error=exc)
         raise
     except Exception as exc:
+        logger.exception("Menu %s parse failed", menu_id)
         await _mark_menu_failed(
             session, menu_id, restaurant_id, "Could not process the menu"
         )
+        await trace_service.fail_chat_turn(session, trace_context, error=exc)
         raise HTTPException(502, "Could not read the menu") from exc
 
+    await trace_service.finish_chat_turn(
+        session,
+        trace_context,
+        reply=f"Parsed {len(uploads)} file(s) into {len(recipes)} dishes.",
+    )
     return {
         "menu": await _get_menu_row(session, menu_id, restaurant_id),
         "uploads": uploads,
         "recipes": recipes,
     }
+
+
+async def parse_menu_in_background(menu_id: int, restaurant_id: int) -> None:
+    from app.core.db import SessionLocal
+
+    async with SessionLocal() as session:
+        try:
+            await session.execute(
+                text("SELECT set_config('app.restaurant_id', :restaurant_id, true)"),
+                {"restaurant_id": str(restaurant_id)},
+            )
+            await parse_menu(
+                session,
+                menu_id=menu_id,
+                restaurant_id=restaurant_id,
+            )
+        except Exception:
+            logger.exception("Background parse failed for menu %s", menu_id)

@@ -52,21 +52,26 @@ async def start_chat_turn(
     channel: str = "chat",
     conversation_id: uuid.UUID | None = None,
     metadata: dict | None = None,
+    restaurant_id: int | None = None,
 ) -> ChatTraceContext | None:
     if session is None:
         return None
 
     try:
         context = current_request_context()
-        restaurant_id = context.restaurant_id if context else None
+        scoped_restaurant_id = (
+            restaurant_id
+            if restaurant_id is not None
+            else (context.restaurant_id if context else None)
+        )
         conversation = await session.get(AIConversation, conversation_id) if conversation_id else None
         # Never resume a conversation owned by another tenant; fall through and
         # start a fresh conversation for the current tenant instead.
-        if conversation is not None and conversation.restaurant_id != restaurant_id:
+        if conversation is not None and conversation.restaurant_id != scoped_restaurant_id:
             conversation = None
         if conversation is None:
             conversation = AIConversation(
-                restaurant_id=restaurant_id,
+                restaurant_id=scoped_restaurant_id,
                 channel=channel,
                 title=message[:160] or None,
                 metadata_=metadata or {},

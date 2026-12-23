@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import secrets
 from datetime import UTC, datetime, timedelta
 from urllib.parse import unquote, urlparse
 
@@ -80,14 +82,44 @@ def ensure_test_identity(restaurant_id: int) -> int:
     return asyncio.run(_ensure_identity(restaurant_id))
 
 
-def auth_headers(user_id: int) -> dict[str, str]:
+def mint_token(user_id: int, secret: str | None = None) -> tuple[str, str]:
+    """Create a JWT and its session id (jti) without pinning it in the DB."""
+    jti = secrets.token_urlsafe(24)
     token = jwt.encode(
         {
             "sub": str(user_id),
-            "email": TEST_USER_EMAIL,
+            "jti": jti,
             "exp": datetime.now(UTC) + timedelta(hours=1),
         },
-        settings.auth_jwt_secret,
+        secret or settings.auth_jwt_secret,
         algorithm=settings.auth_jwt_algorithm,
     )
+    return token, jti
+
+
+async def activate_session(user_id: int, jti: str) -> None:
+    """Pin the session id as the user's single active token."""
+    connection = await asyncpg.connect(**database_settings())
+    try:
+        await connection.execute("SELECT set_config('app.bypass_rls', 'on', false)")
+        await connection.execute(
+            "UPDATE users SET current_token = $1 WHERE id = $2",
+            hashlib.sha256(jti.encode()).hexdigest(),
+            user_id,
+        )
+    finally:
+        await connection.close()
+
+
+async def async_auth_headers(
+    user_id: int, secret: str | None = None
+) -> dict[str, str]:
+    token, jti = mint_token(user_id, secret)
+    await activate_session(user_id, jti)
+    return {"Authorization": f"Bearer {token}"}
+
+
+def auth_headers(user_id: int) -> dict[str, str]:
+    token, jti = mint_token(user_id)
+    asyncio.run(activate_session(user_id, jti))
     return {"Authorization": f"Bearer {token}"}

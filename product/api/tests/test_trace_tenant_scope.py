@@ -1,10 +1,8 @@
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import httpx
-import jwt
 from sqlalchemy import select, text
 
 from app.core.context import (
@@ -16,7 +14,7 @@ from app.core.db import SessionLocal
 from app.main import app
 from app.services.traces import service as trace_service
 from app.services.traces.models import AIConversation, AIMessage
-from tests.auth_support import database_settings, permission_keys
+from tests.auth_support import async_auth_headers, database_settings, permission_keys
 
 
 async def _create_fixture(email_prefix: str):
@@ -32,7 +30,7 @@ async def _create_fixture(email_prefix: str):
                 )
             )
         user_id = await connection.fetchval(
-            "INSERT INTO users (email) VALUES ($1) RETURNING id",
+            "INSERT INTO users (email, is_admin) VALUES ($1, true) RETURNING id",
             f"{email_prefix}@example.test",
         )
         membership_id = await connection.fetchval(
@@ -142,14 +140,6 @@ async def _delete_fixture(user_id: int, restaurant_ids: list[int]) -> None:
         await connection.close()
 
 
-def _token(user_id: int, secret: str) -> str:
-    return jwt.encode(
-        {"sub": str(user_id), "exp": datetime.now(UTC) + timedelta(minutes=5)},
-        secret,
-        algorithm="HS256",
-    )
-
-
 def test_sessions_and_traces_are_scoped_to_current_restaurant(monkeypatch):
     secret = "trace-scope-test-secret-at-least-32-bytes"
     monkeypatch.setattr(app.state.settings, "auth_jwt_secret", secret)
@@ -160,10 +150,9 @@ def test_sessions_and_traces_are_scoped_to_current_restaurant(monkeypatch):
 
     async def scenario():
         user_id, fixture = await _create_fixture(email_prefix)
-        token = _token(user_id, secret)
         restaurant_ids = [fixture["a"]["restaurant_id"], fixture["b"]["restaurant_id"]]
         try:
-            headers_a = {"Authorization": f"Bearer {token}"}
+            headers_a = await async_auth_headers(user_id, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
                 sessions = await client.get("/assistant/sessions", headers=headers_a)

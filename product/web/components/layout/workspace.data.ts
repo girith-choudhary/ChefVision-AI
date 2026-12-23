@@ -116,3 +116,32 @@ export const workspaceOptions: WorkspacePickerOption[] = [
   { value: "data.traces", label: "Traces", group: "Data" },
   { value: "settings", label: "Settings", group: "Settings" },
 ];
+
+export const UI_INSPECTOR_VALUE = "ui-inspector";
+export const TRACES_VALUE = "data.traces";
+
+const adminOnlyWorkspaceValues = new Set<string>([TRACES_VALUE]);
+
+const uiInspectorOption: WorkspacePickerOption = {
+  value: UI_INSPECTOR_VALUE,
+  label: "UI inspector",
+  group: "Settings",
+};
+
+export function workspaceOptionsFor(isAdmin: boolean): WorkspacePickerOption[] {
+  const options = isAdmin
+    ? workspaceOptions
+    : workspaceOptions.filter(
+        (option) => !adminOnlyWorkspaceValues.has(option.value)
+      );
+  if (!isAdmin) return options;
+  const settingsIndex = options.findIndex(
+    (option) => option.group === "Settings"
+  );
+  if (settingsIndex === -1) return [...options, uiInspectorOption];
+  return [
+    ...options.slice(0, settingsIndex),
+    uiInspectorOption,
+    ...options.slice(settingsIndex),
+  ];
+}

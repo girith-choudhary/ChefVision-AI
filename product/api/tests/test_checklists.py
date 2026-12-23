@@ -9,7 +9,6 @@ from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import httpx
-import jwt
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -32,7 +31,7 @@ from app.services.checklists.service import (
 )
 from app.services.checklists import scheduler
 from app.services.checklists.scheduler import cron_matches
-from tests.auth_support import database_settings, permission_keys
+from tests.auth_support import async_auth_headers, database_settings, permission_keys
 
 
 def _definition(**overrides) -> dict:
@@ -460,13 +459,8 @@ async def _grant_checklist_permissions(
         await connection.close()
 
 
-def _headers(user_id: int, secret: str) -> dict[str, str]:
-    token = jwt.encode(
-        {"sub": str(user_id), "exp": datetime.now(UTC) + timedelta(minutes=5)},
-        secret,
-        algorithm="HS256",
-    )
-    return {"Authorization": f"Bearer {token}"}
+async def _headers(user_id: int, secret: str) -> dict[str, str]:
+    return await async_auth_headers(user_id, secret)
 
 
 def test_checklist_run_lifecycle_and_tenant_isolation(monkeypatch):
@@ -488,8 +482,8 @@ def test_checklist_run_lifecycle_and_tenant_isolation(monkeypatch):
             await _grant_checklist_permissions(
                 other_membership, other_restaurant, other_user
             )
-            headers = _headers(user_id, secret)
-            other_headers = _headers(other_user, secret)
+            headers = await _headers(user_id, secret)
+            other_headers = await _headers(other_user, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -628,8 +622,8 @@ def test_step_assignee_enforcement_claim_assign_and_cancel(monkeypatch):
             await _grant_checklist_permissions(
                 outsider_membership, outsider_restaurant, outsider_user
             )
-            headers = _headers(user_id, secret)
-            peer_headers = _headers(peer_user, secret)
+            headers = await _headers(user_id, secret)
+            peer_headers = await _headers(peer_user, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -750,8 +744,8 @@ def test_attachment_upload_download_and_tenant_isolation(monkeypatch):
             await _grant_checklist_permissions(
                 other_membership, other_restaurant, other_user
             )
-            headers = _headers(user_id, secret)
-            other_headers = _headers(other_user, secret)
+            headers = await _headers(user_id, secret)
+            other_headers = await _headers(other_user, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -805,7 +799,7 @@ def test_event_trigger_starts_matching_runs(monkeypatch):
         user_id, restaurant_id, membership_id = await _create_member(email_prefix)
         try:
             await _grant_checklist_permissions(membership_id, restaurant_id, user_id)
-            headers = _headers(user_id, secret)
+            headers = await _headers(user_id, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"
@@ -874,7 +868,7 @@ def test_schedule_worker_starts_one_run_per_occurrence(monkeypatch):
         user_id, restaurant_id, membership_id = await _create_member(email_prefix)
         try:
             await _grant_checklist_permissions(membership_id, restaurant_id, user_id)
-            headers = _headers(user_id, secret)
+            headers = await _headers(user_id, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://test"

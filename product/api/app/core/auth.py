@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
+import hmac
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated
@@ -25,6 +25,7 @@ from app.core.context import (
     set_current_request_context,
 )
 from app.core.db import get_raw_session
+from app.services.auth.security import hash_token
 from app.services.onboarding.constants import REQUIRED_STEPS
 
 _JWKS_CLIENT: jwt.PyJWKClient | None = None
@@ -60,7 +61,7 @@ def _decode_token(token: str) -> dict:
             algorithms=[algorithm],
             audience=settings.auth_jwt_audience or None,
             issuer=settings.auth_jwt_issuer or None,
-            options={"require": ["sub", "exp"]},
+            options={"require": ["sub", "exp", "jti"]},
         )
     except jwt.PyJWTError as exc:
         raise HTTPException(
@@ -87,11 +88,6 @@ def _bearer_token(authorization: str | None) -> str:
     return token
 
 
-def token_digest(token: str) -> str:
-    """Digest stored in the revocation table; raw tokens are never persisted."""
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
 def decode_bearer_token(authorization: str | None) -> tuple[str, dict]:
     token = _bearer_token(authorization)
     return token, _decode_token(token)
@@ -108,19 +104,18 @@ def _token_user_id(claims: dict) -> int:
         ) from exc
 
 
-async def _ensure_token_active(session: AsyncSession, token: str) -> None:
-    revoked = (
-        await session.execute(
-            text("SELECT 1 FROM revoked_tokens WHERE token_hash = :token_hash"),
-            {"token_hash": token_digest(token)},
-        )
-    ).first()
-    if revoked is not None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication token has been revoked",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+def _session_is_active(current_token: str | None, claims: dict) -> bool:
+    if not current_token:
+        return False
+    return hmac.compare_digest(current_token, hash_token(str(claims["jti"])))
+
+
+def _session_inactive() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Session is no longer active",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +134,6 @@ async def get_authenticated_user(
 
     token = _bearer_token(authorization)
     claims = _decode_token(token)
-    await _ensure_token_active(session, token)
     user_id = _token_user_id(claims)
     await session.execute(
         text("SELECT set_config('app.user_id', :user_id, true)"),
@@ -148,7 +142,7 @@ async def get_authenticated_user(
     user = (
         await session.execute(
             text(
-                "SELECT id, email, display_name FROM users "
+                "SELECT id, email, display_name, current_token, is_admin FROM users "
                 "WHERE id = :user_id AND active = true"
             ),
             {"user_id": user_id},
@@ -159,6 +153,9 @@ async def get_authenticated_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authenticated user is not registered in ChefVision",
         )
+    if not _session_is_active(user.current_token, claims):
+        raise _session_inactive()
+    await session.commit()
     enforce_route_policy(
         connection,
         RequestContext(
@@ -166,6 +163,7 @@ async def get_authenticated_user(
             restaurant_id=0,
             roles=frozenset(),
             request_id=connection.headers.get("x-request-id") or uuid4().hex,
+            is_admin=bool(user.is_admin),
         ),
     )
     return AuthenticatedUser(
@@ -216,7 +214,6 @@ async def _resolve_context(
 ) -> RequestContext:
     token = _bearer_token(authorization)
     claims = _decode_token(token)
-    await _ensure_token_active(session, token)
     user_id = _token_user_id(claims)
     await session.execute(
         text("SELECT set_config('app.user_id', :user_id, true)"),
@@ -225,7 +222,8 @@ async def _resolve_context(
     resolved = (
         await session.execute(
             text(
-                "SELECT u.id AS user_id, m.restaurant_id, m.id AS membership_id "
+                "SELECT u.id AS user_id, u.current_token, u.is_admin, "
+                "m.restaurant_id, m.id AS membership_id "
                 "FROM users u "
                 "LEFT JOIN restaurant_memberships m "
                 "  ON m.user_id = u.id AND m.active = true "
@@ -241,6 +239,8 @@ async def _resolve_context(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authenticated user is not registered in ChefVision",
         )
+    if not _session_is_active(resolved.current_token, claims):
+        raise _session_inactive()
     if resolved.restaurant_id is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -262,6 +262,7 @@ async def _resolve_context(
         roles=roles,
         request_id=request_id,
         permissions=permissions,
+        is_admin=bool(resolved.is_admin),
     )
 
 
@@ -328,6 +329,9 @@ async def get_request_context(
         return
 
     context = await _resolve_context(connection, authorization, session)
+    # End the auth transaction so its pooled connection is released while the
+    # endpoint runs; route sessions apply their own tenant scope.
+    await session.commit()
     enforce_route_policy(connection, context)
     token = set_current_request_context(context)
     headers = {"Authorization": authorization} if authorization else {}

@@ -9,10 +9,14 @@ REPO_ROOT = API_ROOT.parent.parent
 
 class Settings(BaseSettings):
     app_name: str = "ChefVision API"
-    database_url: str = "postgresql://localhost:5432/chefvision"
+    database_url: str = ""
     database_admin_url: str = ""
     debug: bool = True
     database_null_pool: bool = False
+    database_pool_size: int = 10
+    database_max_overflow: int = 20
+    database_pool_timeout: int = 30
+    database_pool_recycle_seconds: int = 300
     meta_base_url: str = "https://api.meta.ai/v1"
     meta_api: str = ""  # META_API from .env — Meta (Llama) API key
     meta_model: str = "muse-ember-1.1"
@@ -49,6 +53,14 @@ class Settings(BaseSettings):
     auth_jwt_issuer: str = ""
     auth_jwt_audience: str = ""
     auth_jwks_url: str = ""
+    frontend_url: str = "http://localhost:3000"
+    password_reset_code_ttl_minutes: int = 10
+    password_reset_secret: str = ""
+    email_provider: str = ""
+    email_from: str = ""
+    resend_api_key: str = ""
+    sendio_api_key: str = ""
+    sendio_from: str = ""
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
     aws_endpoint_url_s3: str = ""

@@ -68,7 +68,7 @@
     "ai_artifact_versions",
     "audit_log",
     "restaurant_memberships",
-    "revoked_tokens",
+    "user_sessions",
     "users"
   ],
   "nullable_tenant_columns": [

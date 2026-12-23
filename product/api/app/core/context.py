@@ -20,6 +20,7 @@ class RequestContext:
     roles: frozenset[str]
     request_id: str
     permissions: frozenset[str] = frozenset()
+    is_admin: bool = False
 
     def has_role(self, *roles: str) -> bool:
         return bool(self.roles.intersection(roles))

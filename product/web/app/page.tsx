@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import LandingPage from "@/components/landing/LandingPage";
 
 export const metadata: Metadata = {
-  title: "ChefVision AI · Autonomous Back of House for Restaurants",
+  title: "CTX11 · AI Agents for Restaurant Operators",
   description:
-    "Autonomous back of house for restaurants: kitchen dispatch, dynamic table pacing, smart inventory, and zero-waste prep.",
+    "One control pane to create, manage, and evaluate hundreds of restaurant agents — voice, vision, inventory, forecasting, accounting, and 360 tracing.",
 };
 
 export default function Page() {

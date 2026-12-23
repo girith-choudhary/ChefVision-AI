@@ -6,6 +6,7 @@ import { Activity, ArrowLeft, Bot, ListTodo, RefreshCw, Search, Sparkles } from 
 
 import type { PromptAttachment } from "@/components/kokonutui/ai-prompt";
 import type { ToolCallItem } from "@/components/kokonutui/ai-tool-calls";
+import { useAuth } from "@/components/auth/auth-provider";
 import RenderNode from "@/components/ask/RenderNode";
 import MarkdownText from "@/components/ask/MarkdownText";
 import { ChatLoading, ChatToolCalls, SourceStrip } from "@/components/home/chat-parts";
@@ -91,19 +92,21 @@ function RequestHeader({
 }: {
   prompt: string;
   attachments: PromptAttachment[];
-  onTrace: () => void;
+  onTrace?: () => void;
 }) {
   return (
     <div className="flex w-full items-start gap-3">
-      <button
-        aria-label={`View trace for request: ${prompt}`}
-        className="-mt-1.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/10 dark:hover:text-white"
-        onClick={onTrace}
-        title="Open interaction trace"
-        type="button"
-      >
-        <Activity aria-hidden className="size-4" />
-      </button>
+      {onTrace ? (
+        <button
+          aria-label={`View trace for request: ${prompt}`}
+          className="-mt-1.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-white text-slate-600 ring-1 ring-slate-200 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/10 dark:hover:text-white"
+          onClick={onTrace}
+          title="Open interaction trace"
+          type="button"
+        >
+          <Activity aria-hidden className="size-4" />
+        </button>
+      ) : null}
       <div className="ml-auto flex max-w-[85%] justify-end">
         <div className="min-w-0">
           <AttachmentPreviews attachments={attachments} />
@@ -246,6 +249,8 @@ export default function MainAgentSurface({
   pendingVisual,
   onAction,
 }: MainAgentSurfaceProps) {
+  const { user } = useAuth();
+  const canViewTraces = Boolean(user?.is_admin);
   const [traceTarget, setTraceTarget] = useState<TraceTarget | null>(null);
   const isWorking = thinking && Boolean(pendingPrompt);
   const stickToBottomRef = useRef(true);
@@ -284,7 +289,7 @@ export default function MainAgentSurface({
   if (!isWorking && !activeSession) {
     return (
       <div className="text-scale-110 flex min-h-full w-full items-center justify-center px-4 pb-8">
-        <div className="grid w-full max-w-xl grid-cols-2 gap-1">
+        <div className="grid w-full max-w-[25.2rem] grid-cols-2 gap-1">
           {QUICK_STARTS.map(({ icon: Icon, label }) => (
             <button
               className="flex items-center gap-2.5 bg-app-hover p-4 text-left transition-colors hover:bg-app-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-ring"
@@ -319,11 +324,15 @@ export default function MainAgentSurface({
           <div className="flex flex-col gap-5" key={`${activeSession?.id}-${exchange.id}`}>
             <RequestHeader
               attachments={exchange.attachments}
-              onTrace={() => setTraceTarget({
-                exchangeId: exchange.id,
-                prompt: exchange.prompt,
-                traceId: exchange.traceId ?? null,
-              })}
+              onTrace={
+                canViewTraces
+                  ? () => setTraceTarget({
+                      exchangeId: exchange.id,
+                      prompt: exchange.prompt,
+                      traceId: exchange.traceId ?? null,
+                    })
+                  : undefined
+              }
               prompt={exchange.prompt}
             />
             {exchange.calls.length > 0 ? (
@@ -343,11 +352,15 @@ export default function MainAgentSurface({
           <>
             <RequestHeader
               attachments={pendingPrompt.attachments}
-              onTrace={() => setTraceTarget({
-                exchangeId: activeSession?.exchanges.at(-1)?.id ?? "",
-                prompt: pendingPrompt.prompt,
-                traceId: null,
-              })}
+              onTrace={
+                canViewTraces
+                  ? () => setTraceTarget({
+                      exchangeId: activeSession?.exchanges.at(-1)?.id ?? "",
+                      prompt: pendingPrompt.prompt,
+                      traceId: null,
+                    })
+                  : undefined
+              }
               prompt={pendingPrompt.prompt}
             />
             {pendingCalls.length > 0 && !pendingText && !pendingVisual ? (

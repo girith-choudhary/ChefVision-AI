@@ -1,6 +1,7 @@
 "use client";
 
 import { Activity, GitBranch } from "lucide-react";
+import { useAuth } from "@/components/auth/auth-provider";
 import TracesPage from "./TracesPage";
 import UptimePage from "./UptimePage";
 
@@ -18,16 +19,22 @@ export default function ObservabilityPage({
   pageId = "data.traces",
   onNavigate,
 }: ObservabilityPageProps) {
-  const activeView = pageId === "data.uptime" ? "data.uptime" : "data.traces";
+  const { user } = useAuth();
+  const canViewTraces = Boolean(user?.is_admin);
+  const activeView =
+    pageId === "data.uptime" || !canViewTraces ? "data.uptime" : "data.traces";
+  const views = [
+    ...(canViewTraces
+      ? [{ id: "data.traces" as const, label: "Traces", icon: GitBranch }]
+      : []),
+    { id: "data.uptime" as const, label: "Uptime", icon: Activity },
+  ];
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-start">
         <div className="flex h-10 items-center rounded-xl bg-app-hover p-1">
-          {[
-            { id: "data.traces" as const, label: "Traces", icon: GitBranch },
-            { id: "data.uptime" as const, label: "Uptime", icon: Activity },
-          ].map((view) => (
+          {views.map((view) => (
             <button
               key={view.id}
               type="button"
@@ -45,7 +52,7 @@ export default function ObservabilityPage({
         </div>
       </div>
 
-      {activeView === "data.traces" ? (
+      {activeView === "data.traces" && canViewTraces ? (
         <TracesPage hideHeader />
       ) : (
         <UptimePage hideHeader />

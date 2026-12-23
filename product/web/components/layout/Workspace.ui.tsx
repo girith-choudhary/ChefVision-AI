@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Menu } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "@/components/auth/auth-provider";
 import ChatBarLayer from "../chat-layer/ChatBarLayer";
 import MainAgentSurface from "../main/MainAgentSurface";
 import PendingTodosBanner from "../checklists/PendingTodosBanner";
@@ -14,29 +15,15 @@ import { useChatSession } from "../home/use-chat-session";
 import ObservabilityPage from "../data/ObservabilityPage";
 import { navGroups, pageComponents, type NavId } from "./workspace.data";
 import { routeSegmentsByNavId } from "./workspace-routes";
+import SessionMenuPanel, { PENDING_SESSION_KEY } from "./SessionMenuPanel";
+import { WorkspaceHeader } from "./WorkspaceHeader";
 import WorkspaceShell from "./WorkspaceShell";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
-import { WorkspacePicker } from "../shared/workspace-picker";
-import { workspaceOptions } from "./workspace.data";
-
-const workspacePicker = (
-  activePage: NavId,
-  onPageSelect: (page: NavId) => void,
-  menuOpen: boolean,
-  onMenuToggle: () => void,
-  titleOverride?: string,
-) => (
-  <WorkspacePicker
-    instanceId="workspace-picker"
-    onChange={(value) => onPageSelect((value === "all" ? "home" : value) as NavId)}
-    menuOpen={menuOpen}
-    onMenuToggle={onMenuToggle}
-    titleOverride={titleOverride}
-    options={workspaceOptions}
-    variant="title"
-    value={activePage === "home" ? "all" : activePage}
-  />
-);
+import {
+  UI_INSPECTOR_VALUE,
+  workspaceOptions,
+  workspaceOptionsFor,
+} from "./workspace.data";
 
 function pageLabel(page: NavId): string {
   if (page === "home") return "Home";
@@ -56,44 +43,10 @@ type AppWorkspaceProps = {
   initialPage?: NavId;
 };
 
-function SessionMenuPanel({
-  onClose,
-  onSelect,
-  sessions,
-}: {
-  onClose: () => void;
-  onSelect: (sessionId: string) => void;
-  sessions: ReturnType<typeof useChatSession>["sessions"];
-}) {
-  return (
-    <div className="text-scale-125 session-menu-panel app-scrollbar max-h-36 overflow-y-auto">
-      {sessions.length === 0 ? (
-        <p className="px-4 py-3 text-app text-slate-500 dark:text-zinc-400">No sessions yet</p>
-      ) : (
-        <ul>
-          {sessions.map((session) => (
-            <li key={session.id}>
-              <button
-                className={`flex w-full items-center justify-center px-4 py-1 text-center text-app leading-tight transition-colors ${
-                  "text-slate-700 hover:bg-slate-50 dark:text-zinc-300 dark:hover:bg-white/10"
-                }`}
-                onClick={() => {
-                  onSelect(session.id);
-                  onClose();
-                }}
-                type="button"
-              >
-                <span className="truncate">{session.title}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps) {
+  const { user } = useAuth();
+  const router = useRouter();
+  const isAdmin = Boolean(user?.is_admin);
   const [selectedPage, setSelectedPage] = useState<NavId>(initialPage);
   const [displayedPage, setDisplayedPage] = useState<NavId>(initialPage);
   const [responseMode, setResponseMode] = useState(initialPage === "home");
@@ -114,6 +67,17 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
   const chatSession = useChatSession(selectedPage);
 
   useEffect(() => {
+    const pending = window.sessionStorage.getItem(PENDING_SESSION_KEY);
+    if (!pending || !chatSession.sessions.some((session) => session.id === pending)) return;
+    window.sessionStorage.removeItem(PENDING_SESSION_KEY);
+    chatSession.selectSession(pending);
+    setSelectedPage("home");
+    setDisplayedPage("home");
+    setResponseMode(true);
+    window.history.replaceState(null, "", "/product");
+  }, [chatSession.sessions]);
+
+  useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [displayedPage]);
 
@@ -132,6 +96,14 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
       "",
       page === "home" ? "/product" : `/product/${routeSegmentsByNavId[page]}`
     );
+  }
+
+  function selectWorkspaceOption(value: string) {
+    if (value === UI_INSPECTOR_VALUE) {
+      router.push("/test");
+      return;
+    }
+    navigateToPage((value === "all" ? "home" : value) as NavId);
   }
 
   function showResponseSurface() {
@@ -212,43 +184,27 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
       sidebar={
         <WorkspaceSidebar
           collapsed={sidebarCollapsed}
-          onChange={(value) =>
-            navigateToPage((value === "all" ? "home" : value) as NavId)
-          }
+          onChange={selectWorkspaceOption}
           onToggle={toggleSidebar}
-          options={workspaceOptions}
+          options={workspaceOptionsFor(isAdmin)}
           value={displayedPage === "home" ? "all" : displayedPage}
         />
       }
       topSection={
-        <>
-          <div className="md:hidden">
-            {workspacePicker(
-              displayedPage,
-              navigateToPage,
-              sessionMenuOpen,
-              () => setSessionMenuOpen((open) => !open),
-              displayedPage === "home"
-                ? chatSession.activeSession?.title
-                : undefined
-            )}
-          </div>
-            <div className="hidden min-h-9 w-full items-center gap-2 md:flex">
-              <button
-                aria-expanded={sessionMenuOpen}
-                aria-label="Toggle session menu"
-                className="flex size-8 shrink-0 items-center justify-center rounded-full text-app-subtle transition-colors hover:bg-app-hover hover:text-app-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-app-ring"
-                onClick={() => setSessionMenuOpen((open) => !open)}
-                type="button"
-              >
-                <Menu className="size-5" />
-              </button>
-              <span className="text-scale-125 min-w-0 flex-1 truncate text-center font-display tracking-tight text-app-fg">
-                {headerTitle}
-              </span>
-              <span aria-hidden="true" className="size-8 shrink-0" />
-            </div>
-        </>
+        <WorkspaceHeader
+          menuOpen={sessionMenuOpen}
+          onMenuToggle={() => setSessionMenuOpen((open) => !open)}
+          onSelect={selectWorkspaceOption}
+          options={workspaceOptionsFor(isAdmin)}
+          pickerInstanceId="workspace-picker"
+          title={headerTitle}
+          titleOverride={
+            displayedPage === "home"
+              ? chatSession.activeSession?.title
+              : undefined
+          }
+          value={displayedPage === "home" ? "all" : displayedPage}
+        />
       }
       menuPanel={
         sessionMenuOpen ? (
@@ -279,6 +235,15 @@ export default function AppWorkspace({ initialPage = "home" }: AppWorkspaceProps
           pendingVisual={chatSession.pendingVisual}
           onAction={(value) => void chatSession.submit(value)}
         />
+      ) : displayedPage === "data.traces" && !isAdmin ? (
+        <div className="flex min-h-[50vh] items-center justify-center px-6 text-app-fg">
+          <div className="space-y-2 text-center">
+            <h1 className="font-display text-2xl font-semibold">Page not found</h1>
+            <p className="text-sm text-app-muted">
+              The page you requested does not exist.
+            </p>
+          </div>
+        </div>
       ) : displayedPage === "data.traces" || displayedPage === "data.uptime" ? (
         <ObservabilityPage onNavigate={navigateToPage} pageId={displayedPage} />
       ) : (() => {

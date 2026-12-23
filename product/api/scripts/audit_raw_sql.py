@@ -137,13 +137,15 @@ def _dotenv_value(key: str) -> str | None:
 
 
 def default_database_url() -> str:
-    return (
+    url = (
         os.environ.get("DATABASE_ADMIN_URL")
         or _dotenv_value("DATABASE_ADMIN_URL")
         or os.environ.get("DATABASE_URL")
         or _dotenv_value("DATABASE_URL")
-        or "postgresql://localhost:5432/chefvision"
     )
+    if not url:
+        raise SystemExit("DATABASE_ADMIN_URL (or DATABASE_URL) must point to Neon")
+    return url
 
 
 async def main() -> int:

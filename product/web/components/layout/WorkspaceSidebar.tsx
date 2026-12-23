@@ -46,6 +46,7 @@ const optionIcons: Record<string, ComponentType<{ className?: string }>> = {
   "data.traces": Activity,
   checklists: ListTodo,
   settings: Settings,
+  "ui-inspector": LayoutGrid,
 };
 
 export function WorkspaceSidebar({

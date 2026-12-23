@@ -68,6 +68,7 @@ def test_jwt_decoder_uses_configured_secret(monkeypatch):
     token = jwt.encode(
         {
             "sub": "test-user",
+            "jti": "test-jti",
             "exp": datetime.now(UTC) + timedelta(minutes=5),
             "iss": "chefvision-tests",
             "aud": "chefvision-api",

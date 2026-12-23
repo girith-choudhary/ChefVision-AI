@@ -1,6 +1,14 @@
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Response,
+    UploadFile,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_request_context
@@ -37,6 +45,7 @@ async def get_menu(
 @router.post("/uploads", status_code=201)
 async def upload_menu_files(
     files: list[UploadFile] = File(...),
+    parse: bool = True,
     context: RequestContext = Depends(get_request_context),
     session: AsyncSession = Depends(get_session),
 ):
@@ -48,7 +57,24 @@ async def upload_menu_files(
         restaurant_id=context.restaurant_id,
         user_id=context.user_id,
         files=payloads,
+        parse=parse,
     )
+
+
+@router.post("/{menu_id}/parse", status_code=202)
+async def parse_menu_files(
+    menu_id: int,
+    background_tasks: BackgroundTasks,
+    context: RequestContext = Depends(get_request_context),
+    session: AsyncSession = Depends(get_session),
+):
+    await service.ensure_menu_for_parse(
+        session, menu_id=menu_id, restaurant_id=context.restaurant_id
+    )
+    background_tasks.add_task(
+        service.parse_menu_in_background, menu_id, context.restaurant_id
+    )
+    return {"menu_id": menu_id, "status": "processing"}
 
 
 @router.get("/uploads")

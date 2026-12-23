@@ -20,6 +20,7 @@ import {
 import { useAuth, type AuthUser } from "@/components/auth/auth-provider";
 import BrandLink from "@/components/layout/BrandLink";
 import ThemeToggle from "@/components/layout/ThemeToggle";
+import MenuUpload from "@/components/menu/MenuUpload";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -29,19 +30,21 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { apiRequest } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const RESTAURANT_SIZES = [
-  { value: "1-10", label: "1–10 employees" },
-  { value: "11-25", label: "11–25 employees" },
-  { value: "26-50", label: "26–50 employees" },
-  { value: "51-100", label: "51–100 employees" },
-  { value: "100+", label: "100+ employees" },
+  { value: "1-10", label: "1–10" },
+  { value: "11-25", label: "11–25" },
+  { value: "26-50", label: "26–50" },
+  { value: "51-100", label: "51–100" },
+  { value: "100+", label: "100+" },
 ];
+
+const INPUT_CLASS =
+  "border-0 bg-app-hover shadow-none outline-none focus-visible:border-0 focus-visible:ring-0 dark:bg-app-hover";
 
 const TEAM_ROLES = [
   "Owner",
@@ -55,7 +58,7 @@ const TEAM_ROLES = [
 ];
 
 const STEPS = [
-  { label: "Restaurant", title: "Restaurant details" },
+  { label: "Details", title: "Details" },
   { label: "Team", title: "Assign your team" },
   { label: "Ready", title: "You're ready" },
 ];
@@ -143,7 +146,7 @@ async function submitStep(step: string, responses: unknown): Promise<OnboardingS
   return (await response.json()) as OnboardingState;
 }
 
-export function OnboardingFlow() {
+export function OnboardingFlow({ embedded = false }: { embedded?: boolean }) {
   const { user, updateUser } = useAuth();
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -151,7 +154,8 @@ export function OnboardingFlow() {
   const [error, setError] = useState<string | null>(null);
   const [restaurantName, setRestaurantName] = useState(user?.restaurant_name ?? "");
   const [restaurantSize, setRestaurantSize] = useState("");
-  const [lookingFor, setLookingFor] = useState("");
+  const [menuUploaded, setMenuUploaded] = useState(false);
+  const [menuIds, setMenuIds] = useState<number[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
 
   const selectedSize = RESTAURANT_SIZES.find(
@@ -159,6 +163,10 @@ export function OnboardingFlow() {
   );
 
   useEffect(() => {
+    if (embedded) {
+      setLoading(false);
+      return;
+    }
     let active = true;
 
     async function load() {
@@ -172,20 +180,13 @@ export function OnboardingFlow() {
           state.interactions.map((interaction) => [interaction.step, interaction.responses]),
         );
         const restaurant = asRecord(byStep.get("restaurant"));
-        const goals = asRecord(byStep.get("goals"));
         const personnel = asRecord(byStep.get("personnel"));
 
         const savedName = asText(restaurant.name);
         const savedSize = asText(restaurant.size);
-        const savedLooking =
-          asText(goals.looking_for) ||
-          (Array.isArray(goals.goals)
-            ? goals.goals.filter((goal): goal is string => typeof goal === "string").join(", ")
-            : asText(goals.goals));
 
         if (savedName) setRestaurantName(savedName);
         if (savedSize) setRestaurantSize(savedSize);
-        if (savedLooking) setLookingFor(savedLooking);
         if (Array.isArray(personnel.employees)) {
           setTeam(
             personnel.employees
@@ -225,33 +226,38 @@ export function OnboardingFlow() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [embedded]);
 
   async function handleDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     const name = restaurantName.trim();
-    const looking = lookingFor.trim();
     if (!name) {
-      setError("Enter your restaurant name.");
+      setError("Enter your name.");
       return;
     }
     if (!restaurantSize) {
-      setError("Choose your restaurant size.");
-      return;
-    }
-    if (!looking) {
-      setError("Tell us what you're looking for.");
+      setError("Choose your size.");
       return;
     }
 
     setSubmitting(true);
     try {
-      await submitStep("restaurant", { name, size: restaurantSize });
-      await submitStep("goals", { looking_for: looking });
+      if (!embedded) {
+        await submitStep("restaurant", { name, size: restaurantSize });
+        await submitStep("goals", {});
+        if (menuIds.length > 0) {
+          await Promise.allSettled(
+            menuIds.map((menuId) =>
+              apiRequest(`/menu/${menuId}/parse`, { method: "POST" }),
+            ),
+          );
+          setMenuIds([]);
+        }
+      }
       setStep(1);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not save your restaurant.");
+      setError(caught instanceof Error ? caught.message : "Could not save your details.");
     } finally {
       setSubmitting(false);
     }
@@ -275,16 +281,18 @@ export function OnboardingFlow() {
 
     setSubmitting(true);
     try {
-      await submitStep("personnel", {
-        employees: rows.map((member) => ({
-          name: member.name,
-          ...(member.email ? { email: member.email } : {}),
-          ...(member.role ? { role: member.role } : {}),
-        })),
-      });
-      setTeam((current) =>
-        current.filter((member) => member.name || member.email || member.role),
-      );
+      if (!embedded) {
+        await submitStep("personnel", {
+          employees: rows.map((member) => ({
+            name: member.name,
+            ...(member.email ? { email: member.email } : {}),
+            ...(member.role ? { role: member.role } : {}),
+          })),
+        });
+        setTeam((current) =>
+          current.filter((member) => member.name || member.email || member.role),
+        );
+      }
       setStep(2);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not save your team.");
@@ -294,6 +302,7 @@ export function OnboardingFlow() {
   }
 
   async function handleFinish() {
+    if (embedded) return;
     setSubmitting(true);
     setError(null);
     const patch: Partial<AuthUser> = {
@@ -337,71 +346,78 @@ export function OnboardingFlow() {
     <form className="flex flex-col gap-6" onSubmit={(event) => void handleDetails(event)}>
       <div className="space-y-2">
         <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
-          Restaurant details
+          Details
         </h1>
         <p className="text-sm text-app-muted">
-          Tell us about your restaurant so we can tailor your workspace.
+          Tell us about your business so we can tailor your workspace.
         </p>
       </div>
       <FieldGroup>
-        <Field>
-          <FieldLabel htmlFor="onboarding-restaurant-name">Restaurant name</FieldLabel>
-          <Input
-            id="onboarding-restaurant-name"
-            maxLength={160}
-            onChange={(event) => setRestaurantName(event.target.value)}
-            placeholder="Carmel Kitchen"
-            required
-            value={restaurantName}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="onboarding-restaurant-size">Restaurant size</FieldLabel>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                className={cn(
-                  "flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-left text-base shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 md:text-sm dark:bg-input/30",
-                  restaurantSize ? "text-foreground" : "text-muted-foreground",
-                )}
-                id="onboarding-restaurant-size"
-                type="button"
+        <div className="grid gap-3 sm:grid-cols-5">
+          <Field className="sm:col-span-3">
+            <FieldLabel htmlFor="onboarding-name">Name</FieldLabel>
+            <Input
+              className={INPUT_CLASS}
+              id="onboarding-name"
+              maxLength={160}
+              onChange={(event) => setRestaurantName(event.target.value)}
+              placeholder="Carmel Kitchen"
+              required
+              value={restaurantName}
+            />
+          </Field>
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="onboarding-size">Size (Employees)</FieldLabel>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  className={cn(
+                    "flex h-9 w-full items-center justify-between rounded-md border-0 bg-app-hover px-3 py-1 text-left text-base shadow-none outline-none md:text-sm dark:bg-app-hover",
+                    restaurantSize ? "text-foreground" : "text-muted-foreground",
+                  )}
+                  id="onboarding-size"
+                  type="button"
+                >
+                  {selectedSize?.label ?? "Select size"}
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-app-muted" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                className="w-[var(--radix-dropdown-menu-trigger-width)]"
               >
-                {selectedSize?.label ?? "Select restaurant size"}
-                <ChevronDown aria-hidden="true" className="size-4 text-app-muted" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              className="w-[var(--radix-dropdown-menu-trigger-width)]"
-            >
-              <DropdownMenuRadioGroup
-                onValueChange={setRestaurantSize}
-                value={restaurantSize}
-              >
-                {RESTAURANT_SIZES.map((size) => (
-                  <DropdownMenuRadioItem key={size.value} value={size.value}>
-                    {size.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </Field>
+                <DropdownMenuRadioGroup
+                  onValueChange={setRestaurantSize}
+                  value={restaurantSize}
+                >
+                  {RESTAURANT_SIZES.map((size) => (
+                    <DropdownMenuRadioItem key={size.value} value={size.value}>
+                      {size.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Field>
+        </div>
         <Field>
-          <FieldLabel htmlFor="onboarding-looking-for">What are you looking for?</FieldLabel>
-          <Textarea
-            className="min-h-24"
-            id="onboarding-looking-for"
-            maxLength={600}
-            onChange={(event) => setLookingFor(event.target.value)}
-            placeholder="Inventory control, AI accounting, forecasting…"
-            required
-            value={lookingFor}
-          />
-          <FieldDescription>
-            Tell us what matters most and we'll shape your workspace around it.
-          </FieldDescription>
+          <FieldLabel>Menu</FieldLabel>
+          <div className="w-full rounded-xl border border-dashed border-app-border px-4 py-8">
+            <MenuUpload
+              onUploaded={(menuId) => {
+                setMenuUploaded(true);
+                if (typeof menuId === "number") {
+                  setMenuIds((ids) =>
+                    ids.includes(menuId) ? ids : [...ids, menuId],
+                  );
+                }
+              }}
+              parse={false}
+            />
+          </div>
+          {menuUploaded ? (
+            <p className="text-sm text-app-muted">Menu added. You can continue.</p>
+          ) : null}
         </Field>
       </FieldGroup>
       {error ? (
@@ -425,7 +441,7 @@ export function OnboardingFlow() {
           Assign your team
         </h1>
         <p className="text-sm text-app-muted">
-          Add the people who will use CTX11. We'll save them to your restaurant so
+          Add the people who will use CTX11. We'll save them to your workspace so
           they're ready when they join.
         </p>
       </div>
@@ -452,12 +468,14 @@ export function OnboardingFlow() {
           >
             <Input
               aria-label={`Team member ${index + 1} name`}
+              className={cn(INPUT_CLASS, "bg-app-panel dark:bg-app-panel")}
               onChange={(event) => updateTeamMember(member.id, "name", event.target.value)}
               placeholder="Name"
               value={member.name}
             />
             <Input
               aria-label={`Team member ${index + 1} email`}
+              className={cn(INPUT_CLASS, "bg-app-panel dark:bg-app-panel")}
               onChange={(event) => updateTeamMember(member.id, "email", event.target.value)}
               placeholder="Email"
               type="email"
@@ -466,7 +484,7 @@ export function OnboardingFlow() {
             <div className="relative">
               <Input
                 aria-label={`Team member ${index + 1} role`}
-                className="pr-8"
+                className={cn(INPUT_CLASS, "bg-app-panel pr-8 dark:bg-app-panel")}
                 onChange={(event) => updateTeamMember(member.id, "role", event.target.value)}
                 placeholder="Select or type role"
                 value={member.role}
@@ -475,7 +493,7 @@ export function OnboardingFlow() {
                 <DropdownMenuTrigger asChild>
                   <button
                     aria-label={`Choose a preset role for team member ${index + 1}`}
-                    className="absolute inset-y-0 right-0 flex w-8 items-center justify-center rounded-r-md text-app-muted transition-colors hover:text-app-fg focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    className="absolute inset-y-0 right-0 flex w-8 items-center justify-center rounded-r-md text-app-muted transition-colors hover:text-app-fg focus-visible:outline-none focus-visible:ring-0"
                     type="button"
                   >
                     <ChevronDown aria-hidden="true" className="size-4" />
@@ -556,10 +574,10 @@ export function OnboardingFlow() {
         </div>
         <div className="min-w-0">
           <p className="truncate font-medium">
-            {restaurantName.trim() || "Your restaurant"}
+            {restaurantName.trim() || "Your workspace"}
           </p>
           <p className="mt-0.5 text-sm text-app-muted">
-            {selectedSize?.label ?? "Restaurant"}
+            {selectedSize?.label ?? "No size"}
             {" · "}
             {team.length} team member{team.length === 1 ? "" : "s"}
           </p>
@@ -616,14 +634,28 @@ export function OnboardingFlow() {
   );
 
   return (
-    <div className="flex min-h-svh flex-col bg-app-bg text-app-fg">
-      <div className="fixed top-5 left-5 z-20">
-        <BrandLink />
-      </div>
-      <div className="fixed top-5 right-5 z-20">
-        <ThemeToggle />
-      </div>
-      <main className="flex flex-1 items-center justify-center px-6 pt-24 pb-10 md:px-10">
+    <div
+      className={cn(
+        "flex flex-col bg-app-bg text-app-fg",
+        embedded ? "min-h-full" : "min-h-svh",
+      )}
+    >
+      {embedded ? null : (
+        <>
+          <div className="fixed top-5 left-5 z-20">
+            <BrandLink />
+          </div>
+          <div className="fixed top-5 right-5 z-20">
+            <ThemeToggle />
+          </div>
+        </>
+      )}
+      <main
+        className={cn(
+          "flex flex-1 items-center justify-center px-6 pb-10 md:px-10",
+          embedded ? "pt-6" : "pt-24",
+        )}
+      >
         <div className="w-full max-w-2xl">
           <div className="mb-5 space-y-3">
             <div className="flex items-center justify-between gap-4 text-[0.7rem] font-semibold tracking-[0.18em] text-app-muted uppercase">

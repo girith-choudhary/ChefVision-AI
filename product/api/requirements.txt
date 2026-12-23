@@ -13,3 +13,4 @@ aio-pika>=9.4
 temporalio>=1.8
 PyJWT[crypto]>=2.10
 boto3>=1.35
+sendio[async]>=1.1

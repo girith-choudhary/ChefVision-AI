@@ -1,15 +1,13 @@
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
 from urllib.parse import unquote, urlparse
 
 import asyncpg
 import httpx
-import jwt
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.auth_support import permission_keys
+from tests.auth_support import async_auth_headers, mint_token, permission_keys
 
 
 def _database_settings():
@@ -26,11 +24,7 @@ def _database_settings():
 
 
 def _token(user_id: int, secret: str) -> str:
-    return jwt.encode(
-        {"sub": str(user_id), "exp": datetime.now(UTC) + timedelta(minutes=5)},
-        secret,
-        algorithm="HS256",
-    )
+    return mint_token(user_id, secret)[0]
 
 
 async def _create_tenant_fixture(email_prefix: str):
@@ -108,11 +102,10 @@ def test_auth_context_resolves_the_users_single_membership(monkeypatch):
 
     async def scenario():
         user_id, restaurant_id = await _create_tenant_fixture(email_prefix)
-        token = _token(user_id, secret)
         try:
+            headers = await async_auth_headers(user_id, secret)
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                headers = {"Authorization": f"Bearer {token}"}
                 response = await client.get("/auth/context", headers=headers)
                 assert response.status_code == 200, response.text
                 payload = response.json()
@@ -146,9 +139,10 @@ def test_auth_context_rejects_unknown_user_and_missing_membership(monkeypatch):
                 )
                 assert unknown.status_code == 401, unknown.text
 
+                bare_headers = await async_auth_headers(bare_user_id, secret)
                 bare = await client.get(
                     "/auth/context",
-                    headers={"Authorization": f"Bearer {_token(bare_user_id, secret)}"},
+                    headers=bare_headers,
                 )
                 assert bare.status_code == 403, bare.text
         finally:

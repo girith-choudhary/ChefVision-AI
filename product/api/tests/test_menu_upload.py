@@ -5,17 +5,15 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import asyncpg
-import jwt
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from tests.auth_support import database_settings
+from tests.auth_support import async_auth_headers, database_settings
 
 
 def _jwt_settings(monkeypatch, secret: str) -> None:
@@ -25,13 +23,8 @@ def _jwt_settings(monkeypatch, secret: str) -> None:
     monkeypatch.setattr(app.state.settings, "auth_jwt_audience", "")
 
 
-def _headers(user_id: int, secret: str) -> dict[str, str]:
-    token = jwt.encode(
-        {"sub": str(user_id), "exp": datetime.now(UTC) + timedelta(minutes=5)},
-        secret,
-        algorithm="HS256",
-    )
-    return {"Authorization": f"Bearer {token}"}
+async def _headers(user_id: int, secret: str) -> dict[str, str]:
+    return await async_auth_headers(user_id, secret)
 
 
 async def _create_member(email_prefix: str) -> tuple[int, int]:
@@ -131,7 +124,7 @@ def test_menu_upload_extracts_dishes_and_creates_recipes(monkeypatch):
     async def scenario():
         user_id, restaurant_id = await _create_member(email_prefix)
         try:
-            headers = _headers(user_id, secret)
+            headers = await _headers(user_id, secret)
             stored_objects: dict[str, bytes] = {}
 
             async def fake_upload(key: str, data: bytes, content_type: str) -> str:

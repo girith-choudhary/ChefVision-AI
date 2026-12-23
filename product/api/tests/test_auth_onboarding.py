@@ -108,6 +108,10 @@ def test_signup_creates_restaurant_shell_and_records_onboarding_interactions(mon
                 assert logged_in["restaurant_id"] == restaurant_id
                 assert logged_in["restaurant_name"] is None
 
+                superseded = await client.get("/onboarding", headers=headers)
+                assert superseded.status_code == 401
+                headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
                 initial_state = await client.get("/onboarding", headers=headers)
                 assert initial_state.status_code == 200, initial_state.text
                 assert initial_state.json()["completed_steps"] == []
